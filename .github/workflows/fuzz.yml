@@ -35,12 +35,16 @@ jobs:
         run: uv sync
       - name: Fuzz
         # atheris is hash-pinned in fuzz/requirements.txt rather than locked: nothing that installs
-        # the library needs it
+        # the library needs it. atheris 3.1.0 never frees the result of an instrumented comparison
+        # that is not a bool (its _trace_cmp returns a new reference as a py::handle, and pybind11
+        # adds one more), so every `z <= 1.0` on a JAX array in chc.response stays in memory: about
+        # 0.5 MB an input, 2 GB, libFuzzer's default limit, after 30 minutes. 4 GB of the runner's
+        # 16 leave room for the weekly run; the fix is https://github.com/google/atheris/pull/119.
         run: |
           mkdir -p crashes
           uv run --with-requirements fuzz/requirements.txt python fuzz/fuzz_${{ matrix.target }}.py \
             -max_total_time=${{ github.event_name == 'schedule' && 1800 || 300 }} \
-            -max_len=64 -len_control=0 -artifact_prefix=crashes/
+            -max_len=64 -len_control=0 -rss_limit_mb=4096 -artifact_prefix=crashes/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: failure()
         with:
