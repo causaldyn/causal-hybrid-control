@@ -102,6 +102,12 @@ and 1000, where 1000 may open up to 1000 decisions after the turn
 (`validation/gate_rollback_restart.mac`, STEP 4). `0` keeps the reading since the DEPLOY; in blocks
 without a `rollback_baseline_share` the rollback has no evidence and the default reads nothing,
 as now.
+Amended 2026-12-05: **1.7.0 makes it so.** `GateConfig.rollback_restart` is 250 by default and the
+`FutureWarning` is gone; `None` is refused. In blocks without a share the default is accepted and
+the rollback reads as at `0`; a `rollback_horizon` there is refused, as the restart it needed was
+before. The table's cells re-run on the same stream with the default
+(`scripts/bench_gate_restart.py`, setting `default`) read the epoch weights' column at `K` 250 on
+every cell, rate, median and wrong rollback alike.
 
 ## Context
 

@@ -1,9 +1,9 @@
 """The measurements behind the 2026-11-25 amendment of
 docs/adr/0146-a-deployed-zone-in-blocks-may-keep-a-randomised-baseline-and-a-designed-test-s-intervals-read-its-innovations.md:
-a deployed zone's rollback read since the DEPLOY (``GateConfig(rollback_restart=0)``, today's
-default) against the rollback started again on a grid (``rollback_restart=K``), with the drift
-alarm's epoch weights or with weights alike over a horizon. Counts, rates and medians only, no
-wall time. Every setting of a cell reads the same stream.
+a deployed zone's rollback read since the DEPLOY (``GateConfig(rollback_restart=0)``, the default
+up to 1.6.0) against the rollback started again on a grid (``rollback_restart=K``), with the drift
+alarm's epoch weights or with weights alike over a horizon, and against the default of 1.7.0.
+Counts, rates and medians only, no wall time. Every setting of a cell reads the same stream.
 
     blocks     The ADR's cells, in blocks, each zone deployed by twenty blocks the candidate wins
                outright and then run with the baseline's blocks at a share ``q`` of 0.1, 0.2 and
@@ -32,9 +32,9 @@ wall time. Every setting of a cell reads the same stream.
                before the turn, rolled back before it, and rolled back after it, with the median
                decisions from the turn.
 
-The settings: ``rollback_restart`` 0, the epoch weights at ``K`` 10, 50 and 250 and alike at
-``K = 250`` over 10 000 blocks in blocks; 0 and the epoch weights at 50, 250 and 1000 per decision.
-Cells run over --workers processes.
+The settings: ``rollback_restart`` 0, the epoch weights at ``K`` 10, 50 and 250, alike at
+``K = 250`` over 10 000 blocks and ``GateConfig``'s default in blocks; 0 and the epoch weights at
+50, 250 and 1000 per decision. Cells run over --workers processes.
 
 Run: JAX_ENABLE_X64=1 JAX_PLATFORMS=cpu uv run python scripts/bench_gate_restart.py > out.json
 """
@@ -68,6 +68,7 @@ IN_BLOCKS = {
     "epochs_K50": {"rollback_restart": 50},
     "epochs_K250": {"rollback_restart": 250},
     "alike_K250_H10000": {"rollback_restart": 250, "rollback_horizon": 10_000},
+    "default": {},
 }
 PER_DECISION = {"since_deploy": 0, "epochs_K50": 50, "epochs_K250": 250, "epochs_K1000": 1000}
 # (mode, turn, decisions)

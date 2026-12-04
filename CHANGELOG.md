@@ -5,6 +5,78 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); `chc.research` and the names marked
 experimental may change in any minor release (`docs/api/index.md`).
 
+## [Unreleased]
+
+### Changed
+
+- **`GateConfig.rollback_restart` is 250 by default** (*experimental*), the starts weighted as the
+  drift alarm's epochs, as 1.6.0 announced, and its `FutureWarning` is gone. A deployed zone's
+  rollback reads a mixture of e-processes started every 250 decisions after the DEPLOY, blocks in
+  blocks, so it reads a turn long after the DEPLOY from the turn on. `rollback_restart=0` keeps
+  the reading of 1.6.0 and before. The guarantee does not change: the restarted e-value is never
+  below the one read since the DEPLOY less 0.1 (`validation/gate_rollback_restart.mac`), and
+  Ville's inequality bounds a wrong ROLLBACK by `alpha_harm` as before. `None` is refused
+  (`TypeError`). In blocks without a `rollback_baseline_share` the rollback has no evidence: the
+  default is accepted there and reads as `0` does, and a `rollback_horizon` there is refused, as
+  the restart it needed was. ADR 0146's 18 power cells and its 6 null cells, re-run at 400 paths
+  each on 1.6.0's stream (`scripts/bench_gate_restart.py`, section `blocks`, setting `default`),
+  1.6.0's default (`0`) → 1.7.0's, at `q` 0.1 / 0.2 / 0.3:
+  - the lab's turn 40 blocks after the DEPLOY, rolled back within 360 blocks of it: centred
+    0.3125 / 0.965 / 0.9975 → 0.315 / 0.965 / 0.9975; plain 0.0875 / 0.46 / 0.6175 → 0.0875 /
+    0.4625 / 0.62; the medians stay 320 / 215 / 155 and 305 / 270 / 230 blocks;
+  - order 1, 0.1 worse from the DEPLOY: centred, every path, after a median of 800 / 420 / 310 →
+    775 / 420 / 310 blocks; plain, within 4000 blocks, 0.3875 / 0.6525 / 0.82 → 0.42 / 0.6675 /
+    0.825, after a median of 2440 / 2130 / 1825 → 2485 / 2070 / 1800;
+  - order 1, +0.1 for 100 blocks then 0.1 worse, within 1900 blocks of the turn: centred 0.895 /
+    0.9975 / 1 → 0.915 / 0.9975 / 1, after a median of 1070 / 760 / 630 → 995 / 680 / 550; plain
+    0.0875 / 0.20 / 0.3275 → 0.0925 / 0.2475 / 0.38, after a median of 1310 / 1355 / 1320 → 1370 /
+    1380 / 1365; one path of 400 rolled back before the turn at `q` 0.3 plain, under both;
+  - wrong rollbacks on order 1's null, plain and centred at each `q`: none of 400 in five cells
+    and 1 in the sixth (`q` 0.3, plain), under both, at most 0.0025 against an `alpha_harm` of
+    0.05.
+
+  Each of these is the column ADR 0146 printed for `rollback_restart=250`, which the default now
+  reads to the path. Per decision, measured for 1.6.0 at `rollback_restart=250`: a turn 10 000
+  decisions after the DEPLOY was caught within 6000 on none of 200 paths → all 200. Neither the
+  bench nor mixdyn builds a `GateConfig`, and their tests that read `chc.gate` pass on this
+  release under `-W error::DeprecationWarning` (ADR 0146, amended).
+
+### Fixed
+
+- **`RecedingHorizon` no longer compiles its descent again when a caller sets `lam_supp` or
+  `lam_unc` to a new Python float between steps.** `equinox.filter_jit` makes a Python float a
+  constant of the program, so each new weight compiled the penalised descent again, and the class
+  docstring, which lists what compiles again, did not name it. `step` now hands both over as
+  numpy `float64`, as `ConformalHorizon` hands over its weight (ADR 0172): after the first two
+  steps a weight set anew before each step compiles nothing, and a new `lipschitz`,
+  `model_error`, `noise`, `noise_persistence` or `tolerance` compiled nothing before either. No
+  plan moves: at the same weights the plan is `causal_plan`'s at the Python floats to the bit, in
+  float64 and float32, free and under a barrier.
+
+### Notes
+
+- **The programs a first `prescribe` compiles are counted.** After `jax.clear_caches()`, the
+  quickstart's first `prescribe` compiled 717 programs on jax 0.11.2 and 723 on jax 0.10.2, the
+  versions `uv.lock` resolves; a test holds each count as a ceiling, so a change that raises one
+  says so here. A count, not a time.
+- **A period in other units moves no decision, but for the barrier's audit.** The same log with
+  its periods and `dt` in seconds and in minutes gives the same schedule, certified horizon,
+  tube, cost and regret bound, and a channel and channel error 1/60 as large, to rounding;
+  Euler's and RK4's steps scale exactly (`validation/time_units.mac`). A test planting a period
+  of 0.1 in the fit fails on all three policies. `prescribe` audits and holds its bounds at a
+  barrier rate `alpha = 1` per unit of time, whatever the unit, so in seconds the condition asks
+  60 times less of a step: on the test's free policy at a floor of 0.8 the barrier cleared 2 of 3
+  steps with `gamma_star` 10.51 in minutes and all 3 at every level in seconds. Audited at a rate
+  of 1/60 per second it read 2 steps and 10.51, to the bit. The test is a strict xfail until the
+  rate reads the period. Listing the levers in the other order moved nothing but on the log whose
+  levers moved together, where the regret bound, a diagnostic, read 0.0183229 and 0.0183231 (a
+  strict xfail too); the panel's columns in any order moved nothing, to the bit.
+- **`ty` does not check `tests/`.** Run once on `tests/` at 9c78d52 with ty 0.0.109, it found
+  3911 errors and 2 warnings, above the 200 a trial would fix; the count is recorded beside
+  `[tool.ty.src]` in `pyproject.toml`.
+- **`just mutants` exits 1 when a mutant survives**, so that a scheduled run of it fails, and
+  `docs/build.sh` fails a changelog whose first section is not `## [Unreleased]`.
+
 ## [1.6.0] — 2026-11-25
 
 A deprecation and one experimental addition, so a minor release; no parameter's default changes and

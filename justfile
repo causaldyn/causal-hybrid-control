@@ -61,10 +61,12 @@ misspecification workers="2":
 # file that reads it, over `blocks` seed blocks: a file that fails on four in five of them or more
 # caught its mutant. A file whose seeds no block moves runs once. About two hours at five blocks.
 # Plants each wrong certificate on the misspecification file that reads it: caught, or MISSED.
+# Exits 1 if any mutant is MISSED, so that a scheduled run of it fails.
 mutants blocks="5":
     #!/usr/bin/env bash
     set -uo pipefail
     export JAX_PLATFORMS=cpu PYTHONPATH=tests/mutants
+    missed=0
     for case in tube:0.85/tube channel:0.8/channel ope:0.8/ope regret:0.1/regret \
         dither:0.33/dither lag:0.33/lag lift:0.8/lift gate:4/gate barrier:1/barrier; do
       mutant=${case%/*} file=tests/misspecification/test_misspec_${case#*/}.py
@@ -79,8 +81,10 @@ mutants blocks="5":
         failed=$((failed + status))
       done
       [ $((5 * failed)) -ge $((4 * blocks)) ] && verdict=caught || verdict=MISSED
+      [ $verdict = MISSED ] && missed=$((missed + 1))
       echo "$mutant on $file: failed on $failed of $blocks blocks, $verdict"
     done
+    exit $((missed > 0))
 
 # The commit `just wheel` builds; `just rev=v0.24.0 wheel` builds that tag.
 rev := "HEAD"

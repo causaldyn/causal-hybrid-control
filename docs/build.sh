@@ -9,6 +9,12 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+# A change is written under `## [Unreleased]` as it lands, and a release renames that section and
+# opens an empty one above it; a changelog whose first section is a release has lost the place.
+first=$(grep -m 1 '^## \[' CHANGELOG.md || true)
+[ "$first" = "## [Unreleased]" ] ||
+  { echo "CHANGELOG.md's first section is '$first', not '## [Unreleased]'" >&2; exit 1; }
+
 # The pages say which precision printed each number, so an x64 flag inherited from the caller's
 # shell must not change it; and a pinned CPU keeps JAX's accelerator probe out of the outputs.
 unset JAX_ENABLE_X64

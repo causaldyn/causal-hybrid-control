@@ -116,6 +116,9 @@ def _decide(
     max_levers: int | None = None,
     floor: float | None = None,
     hold: bool = False,
+    time_in: float = 1.0,
+    levers_reversed: bool = False,
+    column_order: tuple[str, ...] | None = None,
 ) -> Prescription:
     """``policy``'s log and problem, each lever logged in ``levers_in`` times its units and the
     state in ``state_in`` times its own: the boxes and a budget's weights with the levers, the
@@ -124,8 +127,11 @@ def _decide(
     the plan to spend at most 0.6 over the horizon, ``u1`` at 1 a unit and ``u2`` at 3, on boxes
     from 0, where it binds. ``floor`` bounds the state to ``[floor, 1.1]`` in its own units, audited
     at ``gamma = 1.5``, and ``hold`` holds the bounds in the solve. ``levers_at`` moves each
-    lever's zero, the log and the box with it."""
+    lever's zero, the log and the box with it. ``time_in`` stamps the periods and sets ``dt`` in
+    that many times the time's units, ``levers_reversed`` lists ``u2`` before ``u1``, and
+    ``column_order`` hands the panel its columns in that order."""
     columns = dict(_columns(policy))
+    columns["time"] = time_in * columns["time"]
     first, second = levers_in
     columns["u1"] = first * columns["u1"] + levers_at[0]
     columns["u2"] = second * columns["u2"] + levers_at[1]
@@ -138,22 +144,27 @@ def _decide(
         if budget
         else []
     )
+    levers = [
+        Lever(
+            "u1",
+            lo=low * first + levers_at[0],
+            hi=2.0 * first + levers_at[0],
+            unit_cost=0.01 * (state_in / first) ** 2,
+        ),
+        Lever(
+            "u2",
+            lo=low * second + levers_at[1],
+            hi=2.0 * second + levers_at[1],
+            unit_cost=(state_in / second) ** 2,
+        ),
+    ]
     return prescribe(
-        Panel.from_frame(columns, unit="unit", time="time"),
-        levers=[
-            Lever(
-                "u1",
-                lo=low * first + levers_at[0],
-                hi=2.0 * first + levers_at[0],
-                unit_cost=0.01 * (state_in / first) ** 2,
-            ),
-            Lever(
-                "u2",
-                lo=low * second + levers_at[1],
-                hi=2.0 * second + levers_at[1],
-                unit_cost=(state_in / second) ** 2,
-            ),
-        ],
+        Panel.from_frame(
+            columns if column_order is None else {name: columns[name] for name in column_order},
+            unit="unit",
+            time="time",
+        ),
+        levers=levers[::-1] if levers_reversed else levers,
         target=Target("y", value=(2.0 if budget else 1.0) * state_in),
         adjustment=CausalGraph.from_edges(EDGES),
         budgets=budgets,
@@ -164,7 +175,7 @@ def _decide(
         hold_constraints=hold,
         gamma=1.0 if floor is None else 1.5,
         horizon=HORIZON,
-        dt=DT,
+        dt=DT * time_in,
         tolerance=0.5 * state_in,
         x0=jnp.full(1, state_in),
         integrator="rk4",
@@ -884,6 +895,110 @@ def test_the_plan_s_first_order_check_reads_the_same_in_any_units(
     assert second.stationarity == pytest.approx(first.stationarity, rel=1e-6, abs=1e-13)
     assert second.stationarity_tolerance == first.stationarity_tolerance
     assert second.violation_tolerance == pytest.approx(first.violation_tolerance, rel=1e-9, abs=0.0)
+
+
+# ---- a period in other units, and the levers and the columns in another order ----
+
+
+@pytest.mark.parametrize("policy", POLICIES)
+def test_a_period_in_seconds_or_in_minutes_moves_no_decision(policy: str) -> None:
+    """The same log with its periods stamped, and ``dt`` set, in seconds and in minutes, 60 of the
+    one to each of the other. The fit reads a drift and a channel per unit of time, 60 times
+    smaller per second, and the one-step map, ``dt`` times them, is the same
+    (``validation/time_units.mac``, in rationals): the schedule, the certified horizon, the tube,
+    the cost and the regret do not move, and the channel and its error move by 1/60 exactly, to
+    rounding."""
+    minutes, seconds = _decide(policy), _decide(policy, time_in=60.0)
+    assert minutes.plan is not None
+    _same(
+        _certificate_in(seconds, 1.0, 1.0),
+        _certificate_in(minutes, 1.0, 1.0),
+        minutes.plan.task_cost,
+    )
+    np.testing.assert_allclose(
+        60.0 * np.asarray(seconds.model_fit.residual.channel),
+        np.asarray(minutes.model_fit.residual.channel),
+        rtol=1e-9,
+        atol=0.0,
+    )
+    second_error, minute_error = (
+        seconds.certificate.channel_error,
+        minutes.certificate.channel_error,
+    )
+    assert second_error is not None
+    assert 60.0 * second_error == pytest.approx(minute_error, rel=1e-9, abs=0.0)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="prescribe audits and holds its bounds at a rate alpha = 1 per unit of time, whatever"
+    " the unit: per second the condition asks 60 times less of each step than per minute",
+)
+@pytest.mark.parametrize(("policy", "floor"), [("free", 0.8), ("state", 0.2)])
+def test_gamma_star_and_the_barrier_s_steps_read_the_same_in_seconds_and_in_minutes(
+    policy: str, floor: float
+) -> None:
+    """In minutes the barrier clears 2 of the free policy's 3 steps, gamma* 10.5, and in seconds
+    all 3, at every level. Audited at a rate of 1/60 per second it read 2 steps and gamma* 10.5,
+    to the bit."""
+    one = _decide(policy, floor=floor).certificate
+    other = _decide(policy, floor=floor, time_in=60.0).certificate
+    assert one.gamma_star_status == "finite"
+    assert other.barrier_certified_steps == one.barrier_certified_steps
+    assert other.gamma_star == pytest.approx(one.gamma_star, rel=1e-9, abs=0.0)
+
+
+def _in_order(result: Prescription, swapped: bool) -> dict[str, object]:
+    read = _certificate_in(result, 1.0, 1.0)
+    if swapped:
+        read["schedule"] = read["schedule"][:, ::-1]  # type: ignore[index]
+    certificate = result.certificate
+    read["barrier"] = (certificate.barrier_certified_steps, certificate.gamma_star)
+    return read
+
+
+@pytest.mark.parametrize("floor", [None, 0.8])
+@pytest.mark.parametrize(
+    "policy",
+    [
+        "free",
+        pytest.param(
+            "together",
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason="on the log whose levers moved together the regret bound, a diagnostic,"
+                " read 0.0183229 with u1 first and 0.0183231 with u2 first; the schedule moved"
+                " by 1e-16",
+            ),
+        ),
+        "state",
+    ],
+)
+def test_the_levers_order_moves_no_decision(policy: str, floor: float | None) -> None:
+    """``u2`` listed before ``u1``: the schedule's columns change places and nothing else moves,
+    the barrier's audit included."""
+    one = _in_order(_decide(policy, floor=floor), swapped=False)
+    other = _in_order(_decide(policy, floor=floor, levers_reversed=True), swapped=True)
+    _same(other, one, 1.0)
+    (steps, gamma_star), (other_steps, other_gamma_star) = one["barrier"], other["barrier"]  # type: ignore[misc]
+    assert other_steps == steps
+    if gamma_star is None:
+        assert other_gamma_star is None
+    else:
+        assert other_gamma_star == pytest.approx(gamma_star, rel=1e-9, abs=0.0, nan_ok=True)
+
+
+@given(order=st.permutations(["unit", "time", "y", "u1", "u2", "z"]))
+@settings(deadline=None, max_examples=6)
+def test_the_panel_s_column_order_moves_no_decision(order: list[str]) -> None:
+    """The columns of the panel, its state, its levers and its covariate among them, handed over
+    in any order: the same decision to the bit."""
+    one = _in_order(_decide("free", floor=0.8), swapped=False)
+    other = _in_order(_decide("free", floor=0.8, column_order=tuple(order)), swapped=False)
+    for key in ("certified_horizon", "regret_status", "weight", "estimability", "barrier"):
+        assert other[key] == one[key], key
+    for key in ("task_cost", "regret_bound", "tube", "schedule"):
+        np.testing.assert_array_equal(other[key], one[key])  # type: ignore[arg-type]
 
 
 # ---- the allocation planner: currency, outcome units, and a channel no plan can buy ----

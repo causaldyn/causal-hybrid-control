@@ -205,6 +205,10 @@ filterwarnings = [
 python-version = "3.14"
 
 [tool.ty.src]
+# Not tests/: `ty check -c 'src.include=["tests"]'` found 3911 errors and 2 warnings there with ty
+# 0.0.109 at 9c78d52 (2026-12-05), 3669 of them `invalid-argument-type`, 1800 of those an argument
+# ty reads as `object` or as a union of several types. Above the 200 a trial would fix, so tests/
+# is not adopted.
 include = ["src/chc"]
 
 [tool.ty.rules]

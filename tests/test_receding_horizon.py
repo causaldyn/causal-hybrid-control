@@ -8,6 +8,7 @@ of descent steps, never the plan beyond the solver's tolerance.
 from __future__ import annotations
 
 import dataclasses
+import importlib
 import inspect
 import logging
 from collections.abc import Iterator
@@ -34,6 +35,14 @@ from chc.dynamics import DampedOscillator
 from chc.integrate import rk4_step
 from chc.mpc import PeriodBudget
 from chc.plan import _plan
+from chc.uncertainty import ConfoundingRobustPenalty
+
+# Public as jax.enable_x64 from jax 0.8.0; the floor, 0.4.30, has only jax.experimental.enable_x64,
+# which jax 0.11 no longer has.
+if hasattr(jax, "enable_x64"):
+    enable_x64 = jax.enable_x64
+else:
+    enable_x64 = importlib.import_module("jax.experimental").enable_x64
 
 DT = 0.1
 OSCILLATOR = DampedOscillator(omega=1.0, zeta=0.1)
@@ -377,6 +386,73 @@ def test_a_budgeted_loop_compiles_nothing_after_its_first_two_steps() -> None:
         spent += abs(float(plan.actions[0, 0]))
         x = rk4_step(OSCILLATOR, k * DT, x, plan.actions[0], DT)
     assert compiled == []
+
+
+# Each scalar field, the fields it needs to be read, and the Python floats it is set to.
+SCALARS: dict[str, tuple[dict[str, Any], tuple[float, ...]]] = {
+    "lam_supp": ({"support": SUPPORT}, (0.1, 0.2, 0.3, 0.4, 0.5)),
+    "lam_unc": (
+        {"support": SUPPORT, "uncertainty": ConfoundingRobustPenalty(radius=0.5)},
+        (0.1, 0.2, 0.3, 0.4, 0.5),
+    ),
+    "lipschitz": ({"barrier": BARRIER, "model_error": 0.01}, (0.5, 0.6, 0.7, 0.8, 0.9)),
+    "model_error": ({"barrier": BARRIER, "lipschitz": 0.5}, (0.01, 0.02, 0.03, 0.04, 0.05)),
+    "noise": ({"barrier": BARRIER}, (0.01, 0.02, 0.03, 0.04, 0.05)),
+    "noise_persistence": ({"barrier": BARRIER, "noise": 0.01}, (0.1, 0.2, 0.3, 0.4, 0.5)),
+    "tolerance": ({"barrier": BARRIER, "lipschitz": 0.5}, (0.5, 0.6, 0.7, 0.8, 0.9)),
+}
+
+
+@pytest.mark.parametrize("name", SCALARS)
+def test_a_scalar_set_anew_before_each_step_compiles_nothing_after_the_second(name: str) -> None:
+    """A caller may set a scalar field to a new Python float before each step, as
+    ``ConformalHorizon`` sets ``lam_unc``. ``equinox.filter_jit`` makes a Python float a constant
+    of the program, so each new value compiled the descent again; :meth:`RecedingHorizon.step`
+    hands each over as a numpy float64, an input of the program, and only the first two steps
+    compile."""
+    jax.clear_caches()
+    needs, values = SCALARS[name]
+    controller = RecedingHorizon(OSCILLATOR, COST, DT, HORIZON, -U_MAX, U_MAX, **needs)
+    x, later = X0, []
+    for k, value in enumerate(values):
+        setattr(controller, name, value)
+        with _compilations() as compiled:
+            plan = controller.step(x, t=k * DT)
+        if k >= 2:
+            later += compiled
+        x = rk4_step(OSCILLATOR, k * DT, x, plan.actions[0], DT)
+    assert later == []
+
+
+@pytest.mark.parametrize("x64", [False, True], ids=["float32", "float64"])
+@pytest.mark.parametrize("barrier", [None, BARRIER], ids=["free", "barrier"])
+def test_a_weight_handed_over_as_numpy_plans_the_python_float_s_plan_bit_for_bit(
+    barrier: BarrierConstraint | None, x64: bool
+) -> None:
+    """The weights :meth:`RecedingHorizon.step` hands over as numpy floats give the plan that
+    :func:`causal_plan` gives at the same Python floats, to the last bit, in either precision."""
+    with enable_x64(x64):
+        cost = QuadraticCost(
+            Q=np.diag([1.0, 0.0]),
+            R=np.array([[0.01]]),
+            Qf=np.diag([10.0, 1.0]),
+            x_target=np.zeros(2),
+        )
+        rng = np.random.default_rng(0)
+        support = SupportModel.fit(rng.normal(size=(200, 2)), rng.normal(size=(200, 1)))
+        common: dict[str, Any] = {
+            "support": support,
+            "lam_supp": 0.1,
+            "uncertainty": ConfoundingRobustPenalty(radius=0.5),
+            "lam_unc": 0.3,
+            "barrier": barrier,
+        }
+        start = np.array([1.0, 0.0])
+        controller = RecedingHorizon(OSCILLATOR, cost, DT, HORIZON, -U_MAX, U_MAX, **common)
+        stepped = controller.step(start)
+        direct = causal_plan(OSCILLATOR, start, cost, DT, HORIZON, -U_MAX, U_MAX, **common)
+    assert np.asarray(stepped.actions).dtype == (np.float64 if x64 else np.float32)
+    np.testing.assert_array_equal(np.asarray(stepped.actions), np.asarray(direct.actions))
 
 
 @pytest.mark.parametrize("budgeted", [True, False])

@@ -214,10 +214,14 @@ class RecedingHorizon:
     the first time the barrier binds -- and is reused after, so steps stop compiling. What compiles
     again is a new shape, dtype or Python function: build the barrier's function once, outside the
     loop, as this object does by holding it; a fresh ``lambda`` per step compiles the descent per
-    step. Across processes, set ``jax_compilation_cache_dir`` and lower
-    ``jax_persistent_cache_min_compile_time_secs`` to 0: at its default of one second JAX wrote
-    none of a first step's programs on the tests' oscillator, and at 0 a second process loaded
-    every one of them from disk.
+    step. A scalar field set to a new Python float between steps compiles nothing after the first
+    two: :meth:`step` hands ``lam_supp`` and ``lam_unc`` to the descent as numpy floats, its
+    inputs, where a Python float passed to :func:`~chc.plan.causal_plan` is a constant of its
+    program; a new ``lipschitz``, ``model_error``, ``noise``, ``noise_persistence`` or
+    ``tolerance`` compiles nothing either. Across processes, set ``jax_compilation_cache_dir``
+    and lower ``jax_persistent_cache_min_compile_time_secs`` to 0: at its default of one second
+    JAX wrote none of a first step's programs on the tests' oscillator, and at 0 a second process
+    loaded every one of them from disk.
 
     Each step is one :func:`~chc.plan.causal_plan`, so nothing outside the horizon carries over:
     ``constraints`` bind each horizon afresh -- a budget row caps every window, not the run's
@@ -303,9 +307,11 @@ class RecedingHorizon:
             self.u_lo,
             self.u_hi,
             support=self.support,
-            lam_supp=self.lam_supp,
+            # numpy, not Python, floats: filter_jit makes a Python float a constant of the program,
+            # so a weight set anew before a step compiled the descent again (ADR 0172)
+            lam_supp=np.float64(self.lam_supp),
             uncertainty=self.uncertainty,
-            lam_unc=self.lam_unc,
+            lam_unc=np.float64(self.lam_unc),
             lipschitz=self.lipschitz,
             model_error=self.model_error,
             noise=self.noise,

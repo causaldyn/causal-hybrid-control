@@ -33,6 +33,7 @@ from chc.gate import (
     ZoneBatch,
     ZonePlan,
     _epoch_weight,
+    _Evidence,
     _RestartEvidence,
     channel_drift_evalues,
 )
@@ -450,11 +451,11 @@ def test_a_restarted_rollback_is_the_mixture_of_e_processes_started_on_its_grid(
         ({"rollback_restart": -1}, ValueError, "rollback_restart must be at least 0"),
         ({"rollback_restart": 2.5}, TypeError, "rollback_restart must be a whole number"),
         ({"rollback_restart": True}, TypeError, "rollback_restart must be a whole number"),
+        ({"rollback_restart": None}, TypeError, "rollback_restart must be a whole number"),
         ({"rollback_restart": 9, "rollback_horizon": 0}, ValueError, "at least 1"),
         ({"rollback_restart": 9, "rollback_horizon": 9.0}, TypeError, "whole number"),
-        ({"rollback_horizon": 100}, ValueError, "rollback_horizon without a rollback_restart"),
         ({"rollback_restart": 0, "rollback_horizon": 100}, ValueError, "rollback_restart above 0"),
-        ({"rollback_restart": 9, "block_length": 2}, ValueError, "no evidence to start again"),
+        ({"rollback_horizon": 100, "block_length": 2}, ValueError, "no evidence to start again"),
     ],
 )
 def test_a_rollback_restart_outside_the_contract_is_refused(
@@ -494,35 +495,31 @@ def _deployed_reads(
     return out
 
 
-def test_an_unset_rollback_restart_warns_that_1_7_0_starts_it_every_250() -> None:
-    """Unset where the rollback reads evidence, per decision or in blocks with a baseline share,
-    ``GateConfig`` warns at the caller's line that 1.7.0 starts it again every 250 decisions with
-    the epoch weights, and names ``rollback_restart=0``. In blocks without a share, where the
-    rollback reads nothing, and with ``rollback_restart`` passed, it does not warn. ``0`` reads as
-    unset does, verdict for verdict and e-value for e-value."""
+def test_the_default_rollback_starts_again_every_250_with_the_epoch_weights() -> None:
+    """From 1.7.0 the rollback starts its evidence again every 250 decisions, blocks in blocks,
+    with the drift alarm's epoch weights, and nothing warns: per decision, in blocks with a
+    baseline share, and in blocks without one, where the rollback has no evidence and reads it as
+    ``0`` does. The default reads as ``rollback_restart=250`` does, verdict for verdict and
+    e-value for e-value, and not as ``0`` does: started again, the turn after 60 reads is rolled
+    back sooner."""
     settings = {"delta": 0.02, "delta_harm": 0.02, "min_effect": 0.02, "horizon": 10_000}
     blocks = {"block_length": 2, "burn_in": 1}
-    announced = r"from 1\.7\.0 .*every 250 .*epochs.*rollback_restart=0"
-    for changes in ({}, blocks | {"rollback_baseline_share": 0.2}):
-        with pytest.warns(FutureWarning, match=announced) as caught:
-            GateConfig(**settings | changes)  # type: ignore[arg-type]
-        assert len(caught) == 1
-        assert caught[0].filename == __file__
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        for changes in (
-            blocks,
-            {"rollback_restart": 0},
-            {"rollback_restart": 250},
-            blocks | {"rollback_restart": 0},
-            blocks | {"rollback_baseline_share": 0.2, "rollback_restart": 0},
-        ):
-            GateConfig(**settings | changes)  # type: ignore[arg-type]
-    with pytest.warns(FutureWarning, match=announced):
-        unset = GateConfig(**settings)  # type: ignore[arg-type]
-    old, zero = _deployed_reads([unset, dataclasses.replace(unset, rollback_restart=0)], 100, 60)
-    assert old == zero
-    assert old[-1][0] == "rollback"
+        for changes in ({}, blocks, blocks | {"rollback_baseline_share": 0.2}):
+            config = GateConfig(**settings | changes)  # type: ignore[arg-type]
+            assert config.rollback_restart == 250
+            assert config.rollback_horizon is None
+        in_blocks = GateConfig(**settings | blocks)  # type: ignore[arg-type]
+        gate = DeploymentGate({"z": ZonePlan(0.1, 0.1)}, in_blocks)
+        assert type(gate._zones["z"].rollback) is _Evidence
+        default = GateConfig(**settings)  # type: ignore[arg-type]
+    new, explicit, zero = _deployed_reads(
+        [default, *(dataclasses.replace(default, rollback_restart=k) for k in (250, 0))], 100, 60
+    )
+    assert new == explicit
+    assert new[-1][0] == zero[-1][0] == "rollback"
+    assert len(new) < len(zero)
 
 
 def test_a_restarted_rollback_is_never_below_the_one_since_the_deploy_less_a_tenth() -> None:
