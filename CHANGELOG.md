@@ -53,6 +53,38 @@ experimental may change in any minor release (`docs/api/index.md`).
   plan moves: at the same weights the plan is `causal_plan`'s at the Python floats to the bit, in
   float64 and float32, free and under a barrier.
 
+- **`dual_weighted_error_estimate` integrated the transition at first order, not fourth.** Its
+  RK4 read the model's closed-loop rate `a - b^2 V_xx/r` at the left node of each step in both
+  inner stages, where they need it at the midpoint. For a rate that moves in time that leaves a
+  local error `-a'(t_i) h^2/3`, so the scheme was first order (`validation/rk4_midpoint_order.mac`
+  STEP 1; the average of the two nodes would leave `a''(t_i) h^3/12`, second order, STEP 3). The
+  rate is now read off the network at each midpoint as well, and the transition is
+  `_rk4_transition`. On `A(t) = f(t) M` against `expm(F(t) M)`, over 10 steps halved three times,
+  the observed orders read 3.96, 3.99, 4.00 where they read 1.52, 1.35, 1.21; on the reduced
+  matrix of a moving rate, against a tight-tolerance integration, 4.05, 4.03, 4.01 where they
+  read 0.97, 0.99, 0.99. A path whose curvature moves is now scored to `9e-14` relative after
+  Richardson's extrapolation, where it was `8e-6` off. A constant rate never moved, so the
+  `2.509` of the affine path at `V_xx = P + 0.05` is unchanged. The P4 configurations (the
+  anti-monotone game, eight horizons, five seeds, widths 32, 64 and 128, Adam and L-BFGS; `just
+  paper-4` in `causaldyn-bench`, float32), each model scored both ways:
+  - no rank moves: rank correlations `1.00` / `0.41` / `-0.67` for the estimate, the conditioned
+    residual and the raw one; the estimate perfect in 28 of 30 configurations and `0.976` in the
+    other two; the raw residual backwards in 15 of 15 Adam configurations and forwards in 13 of 15
+    L-BFGS ones;
+  - the estimate moves by at most `1.7%` of itself, at `T = 0.79` on L-BFGS width 64, seed 1
+    (`942` to `926`); in the configuration of the first table, from `68.208` to `68.218` at
+    `T = 0.79` and from `21.492` to `21.493` at `T = 0.76`, and its worst discrepancy from
+    `0.0603` to `0.0601`: still the `6%` at an error of `72`;
+  - the worst discrepancy under Adam from `0.1194` to `0.1192`: still `12%`;
+  - the worst discrepancy under L-BFGS from `12.26` to `12.04`.
+
+  Two numbers of the docstring do not reproduce at 1.6.0 with either scheme, and neither depends
+  on the estimator: the tables of 2026-09-27 read L-BFGS's worst discrepancy as `80%` and
+  conditioning perfect in none of the 30, where the solves at 1.6.0 read `12.26` (width 64, seed
+  1, an estimate of `942` against an error of `71` at `T = 0.79`) and perfect in one (L-BFGS width
+  128, seed 3). The first table's solves reproduce to its four printed digits; those tables read
+  the worst Adam discrepancy as `0.1201`. The docstring now records both.
+
 ### Notes
 
 - **The programs a first `prescribe` compiles are counted.** After `jax.clear_caches()`, the

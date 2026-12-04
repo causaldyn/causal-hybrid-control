@@ -27,6 +27,7 @@ from chc.research.deep_galerkin import (
     CongestedMeanFieldGame,
     LQMeanFieldGame,
     MeanFieldDGM,
+    _rk4_transition,
     adjoint_weighted_error,
     dual_weighted_error_estimate,
     finite_population_gap_certificate,
@@ -80,6 +81,13 @@ FORMAL_LINKS = {
             "test_finite_population_rms_prices_a_simulated_population",
         ),
     },
+    "chc.research.deep_galerkin._rk4_transition": {
+        "cites": ("rk4_midpoint_order.mac",),
+        "tests": (
+            "test_rk4_transition_is_fourth_order_for_a_commuting_moving_family",
+            "test_rk4_transition_is_fourth_order_for_the_reduced_matrix_of_a_moving_rate",
+        ),
+    },
     "chc.research.deep_galerkin.adjoint_weighted_error": {
         "cites": ("nonlinear_dwr.mac",),
         "tests": (
@@ -92,6 +100,7 @@ FORMAL_LINKS = {
         "tests": (
             "test_dual_weighted_estimate_is_the_exact_error_of_an_affine_path",
             "test_dual_weighted_estimate_off_the_riccati_root_is_the_model_rate_s_error",
+            "test_dual_weighted_estimate_reads_a_moving_rate_at_the_midpoints",
         ),
     },
     "chc.research.deep_galerkin.finite_population_gap_certificate": {
@@ -769,6 +778,111 @@ def test_dual_weighted_estimate_off_the_riccati_root_is_the_model_rate_s_error(
     )
     if curvature_error == 0.05:
         assert estimate == pytest.approx(2.5094, rel=1e-4, abs=0.0)
+
+
+def _reduced_family(rate: np.ndarray, transfer: float, weight: float) -> np.ndarray:
+    """``[[A(t), -transfer], [weight, -A(t)]]`` at each value of ``rate``."""
+    matrices = np.empty((rate.size, 2, 2))
+    matrices[:, 0, 0], matrices[:, 0, 1] = rate, -transfer
+    matrices[:, 1, 0], matrices[:, 1, 1] = weight, -rate
+    return matrices
+
+
+def _rk4_orders(matrix_at, horizon: float, reference: np.ndarray) -> list[float]:
+    """Observed orders of the RK4 transition at ``T``, on 10 steps halved three times."""
+    errors = []
+    for n_time in (11, 21, 41, 81):
+        times = np.linspace(0.0, horizon, n_time)
+        transition = _rk4_transition(
+            times, matrix_at(times), matrix_at(0.5 * (times[:-1] + times[1:]))
+        )
+        errors.append(float(np.abs(transition[-1] - reference).max()))
+    return [math.log2(coarse / fine) for coarse, fine in itertools.pairwise(errors)]
+
+
+def test_rk4_transition_is_fourth_order_for_a_commuting_moving_family() -> None:
+    """rk4_midpoint_order.mac STEP 2: A(t) = f(t) M has the transition expm(F(t) M), F' = f, and
+    RK4 reaches it at fourth order."""
+    matrix = np.array([[-0.5, -1.0], [3.0, 0.5]])
+    horizon = 0.76
+
+    def matrix_at(t: np.ndarray) -> np.ndarray:
+        return (1.0 + 0.8 * np.sin(4.0 * t))[:, None, None] * matrix
+
+    exponent = horizon + 0.2 * (1.0 - math.cos(4.0 * horizon))
+    orders = _rk4_orders(matrix_at, horizon, expm(exponent * matrix))
+    assert min(orders) >= 3.8, orders
+
+
+def test_rk4_transition_is_fourth_order_for_the_reduced_matrix_of_a_moving_rate() -> None:
+    """rk4_midpoint_order.mac STEP 4: the estimator's own family, whose values at two times do not
+    commute, against a tight-tolerance integration."""
+    horizon = 0.76
+
+    def matrix_at(t: np.ndarray) -> np.ndarray:
+        return _reduced_family(-1.2 + 0.6 * np.cos(3.0 * t), 1.0, 3.0)
+
+    reference = solve_ivp(
+        lambda t, phi: (matrix_at(np.array([t]))[0] @ phi.reshape(2, 2)).ravel(),
+        (0.0, horizon),
+        np.eye(2).ravel(),
+        method="DOP853",
+        rtol=1e-13,
+        atol=1e-13,
+    ).y[:, -1]
+    orders = _rk4_orders(matrix_at, horizon, reference.reshape(2, 2))
+    assert min(orders) >= 3.8, orders
+
+
+class _CurvedPath(_QuadraticPath):
+    """``_QuadraticPath`` whose curvature moves in time, so the model's own rate does too."""
+
+    def __init__(
+        self, curvature: tuple[float, ...], mean: tuple[float, ...], slope: tuple[float, ...]
+    ):
+        super().__init__(0.0, mean, slope)
+        self.curvature_coef = curvature
+
+    def value_at(self, t: jax.Array, x: jax.Array, mean_terminal: jax.Array) -> jax.Array:
+        curvature = sum(c * t**k for k, c in enumerate(self.curvature_coef))
+        return 0.5 * curvature * x**2 + super().value_at(t, x, mean_terminal)
+
+
+def test_dual_weighted_estimate_reads_a_moving_rate_at_the_midpoints() -> None:
+    """mean_field_dwr.v (error_is_defect_over_den) at a rate that moves: with V_xx = P + e(t) the
+    estimate is |S_hat(0) - S~(0)|, S~ solved at the model's own rate by a tight-tolerance
+    integration. Richardson's extrapolation over 401 and 1601 points removes the trapezoid's
+    second-order term and leaves 9e-14 relative; a first-order transition survives it, at 8e-6."""
+    game = replace(_ANTI_MONOTONE_GAME, horizon=0.7)
+    truth = float(game.solve().value_s[0])
+    path = _CurvedPath((game.riccati_root, 1.5, -2.0), (game.mean_initial,), (truth + 0.13,))
+    b2r = game.b**2 / game.r
+
+    def reduced(t: float) -> np.ndarray:
+        rate = game.a - b2r * (game.riccati_root + 1.5 * t - 2.0 * t**2)
+        return _reduced_family(np.array([rate]), b2r, game.q * game.coupling)[0]
+
+    phi = (
+        solve_ivp(
+            lambda t, y: (reduced(t) @ y.reshape(2, 2)).ravel(),
+            (0.0, game.horizon),
+            np.eye(2).ravel(),
+            method="DOP853",
+            rtol=1e-13,
+            atol=1e-13,
+        )
+        .y[:, -1]
+        .reshape(2, 2)
+    )
+    functional = np.array([game.riccati_root * game.terminal_coupling, 1.0])
+    model_rate_slope = -game.mean_initial * (functional @ phi[:, 0]) / (functional @ phi[:, 1])
+    coarse, fine = (
+        dual_weighted_error_estimate(game, cast("MeanFieldDGM", path), n_time=n)
+        for n in (401, 1601)
+    )
+    assert (16.0 * fine - coarse) / 15.0 == pytest.approx(
+        abs(truth + 0.13 - model_rate_slope), rel=1e-10, abs=0.0
+    )
 
 
 def _affine_problem(

@@ -1,0 +1,101 @@
+/* RK4'S INNER STAGES READ THE RATE AT THE MIDPOINT: the local error of one step of
+   Phi' = A(t) Phi when k2 and k3 read A at the left node, at the average of the two nodes, and at
+   the midpoint.
+
+   chc.research.deep_galerkin.dual_weighted_error_estimate integrates the transition of the model's
+   own reduced matrix by RK4, and the rate moves with the model's curvature.  This file expands
+   one step of each variant in the step h and reads the first coefficient that survives.  A local
+   error O(h^(p+1)) is a global order p.
+
+   STEP 1-3: the scalar y' = a(t) y, y(0) = 1, against exp(int_0^h a).
+   STEP 4:   the reduced matrix [[r(t), -beta], [gamma, -r(t)]], whose values at two times do not
+             commute, against its Picard series.
+
+   Code: chc.research.deep_galerkin._rk4_transition. */
+
+linel : 110$
+display2d : false$
+
+order : 6$
+trunc(e) := sum(coeff(expand(e), h, k)*h^k, k, 0, order)$
+a(t) := a0 + a1*t + a2*t^2/2 + a3*t^3/6 + a4*t^4/24 + a5*t^5/120$
+exact : trunc(taylor(exp(integrate(a(t), t, 0, h)), h, 0, order))$
+
+/* One RK4 step from y = 1, with the inner stages reading the value `inner`. */
+scalar_step(inner) := block([k1, k2, k3, k4],
+  k1 : a(0),
+  k2 : inner*(1 + h/2*k1),
+  k3 : inner*(1 + h/2*k2),
+  k4 : a(h)*(1 + h*k3),
+  1 + h/6*(k1 + 2*k2 + 2*k3 + k4))$
+
+leading(e, upto) := makelist(ratsimp(coeff(expand(e), h, k)), k, 0, upto)$
+
+/* ===== STEP 1: the left node -- first order ===== */
+print("=== STEP 1: k2, k3 read a(t_i) ===")$
+left : trunc(scalar_step(a(0)) - exact)$
+print("STEP 1a coefficients of h^0, h^1 =", leading(left, 1), " (0, 0)")$
+print("STEP 1b coefficient of h^2 =", ratsimp(coeff(expand(left), h, 2)), " (-a1/3)")$
+print("STEP 1",
+      if leading(left, 1) = [0, 0] and ratsimp(coeff(expand(left), h, 2) + a1/3) = 0
+      then "(PASS: local error -a'(t_i) h^2/3, so the scheme is first order)" else "(FAIL)")$
+
+/* ===== STEP 2: the midpoint -- fourth order ===== */
+print("=== STEP 2: k2, k3 read a(t_i + h/2) ===")$
+middle : trunc(scalar_step(a(h/2)) - exact)$
+print("STEP 2a coefficients of h^0 .. h^4 =", leading(middle, 4), " (all 0)")$
+print("STEP 2b coefficient of h^5 =", ratsimp(coeff(expand(middle), h, 5)), " (not 0)")$
+print("STEP 2",
+      if leading(middle, 4) = [0, 0, 0, 0, 0] and ratsimp(coeff(expand(middle), h, 5)) # 0
+      then "(PASS: local error O(h^5), so the scheme is fourth order)" else "(FAIL)")$
+
+/* ===== STEP 3: the average of the nodes -- second order, not fourth ===== */
+print("=== STEP 3: k2, k3 read (a(t_i) + a(t_i + h))/2 ===")$
+average : trunc(scalar_step((a(0) + a(h))/2) - exact)$
+print("STEP 3a coefficients of h^0 .. h^2 =", leading(average, 2), " (all 0)")$
+print("STEP 3b coefficient of h^3 =", ratsimp(coeff(expand(average), h, 3)), " (not 0)")$
+print("STEP 3",
+      if leading(average, 2) = [0, 0, 0] and ratsimp(coeff(expand(average), h, 3)) # 0
+      then "(PASS: local error O(h^3): averaging node values caps the order at two)"
+      else "(FAIL)")$
+
+/* ===== STEP 4: the same orders where A(t) does not commute with itself ===== */
+print("=== STEP 4: the reduced matrix [[r(t), -beta], [gamma, -r(t)]] ===")$
+r(t) := r0 + r1*t + r2*t^2/2 + r3*t^3/6 + r4*t^4/24 + r5*t^5/120$
+A(t) := matrix([r(t), -beta], [gamma, -r(t)])$
+commutator : ratsimp(A(0) . A(h) - A(h) . A(0))$
+print("STEP 4a A(0) A(h) - A(h) A(0) =", commutator, " (not 0: no closed form expm)")$
+/* The Picard iteration Phi <- I + int_0^h A(s) Phi(s) ds is exact through h^k after k rounds. */
+phi : ident(2)$
+for round : 1 thru order do
+  phi : matrixmap(trunc, ident(2) + subst(s = h,
+          matrixmap(lambda([e], integrate(e, s, 0, h)), subst(h = s, A(h) . phi))))$
+phi : matrixmap(lambda([e], ratsimp(subst(s = h, e))), phi)$
+picard : ratsimp(subst(h = 0, phi) - ident(2))$
+flow : ratsimp(matrixmap(lambda([e], diff(e, h)), phi) - A(h) . phi)$
+print("STEP 4b Phi(0) - I =", picard, " and the h^0 .. h^4 coefficients of Phi' - A Phi:",
+      makelist(matrixmap(lambda([e], ratsimp(coeff(expand(e), h, k))), flow), k, 0, order - 2),
+      " (all 0)")$
+matrix_step(inner) := block([k1, k2, k3, k4, unit : ident(2)],
+  k1 : A(0),
+  k2 : inner . (unit + h/2*k1),
+  k3 : inner . (unit + h/2*k2),
+  k4 : A(h) . (unit + h*k3),
+  unit + h/6*(k1 + 2*k2 + 2*k3 + k4))$
+entries(m, k) := ratsimp(makelist(makelist(coeff(expand(m[i][j]), h, k), j, 1, 2), i, 1, 2))$
+zero : [[0, 0], [0, 0]]$
+mleft : matrixmap(trunc, matrix_step(A(0)) - phi)$
+mmiddle : matrixmap(trunc, matrix_step(A(h/2)) - phi)$
+print("STEP 4c left node: h^1 =", entries(mleft, 1), " h^2 =", entries(mleft, 2),
+      " (0, then -A'(t_i)/3 =", entries(-A(h)/3, 1), ")")$
+print("STEP 4d midpoint: h^1 .. h^4 =", makelist(entries(mmiddle, k), k, 1, 4),
+      " h^5 =", entries(mmiddle, 5), " (all 0, then not 0)")$
+print("STEP 4",
+      if picard = zeromatrix(2, 2)
+         and makelist(entries(flow, k), k, 0, order - 2) = makelist(zero, k, 0, order - 2)
+         and entries(mleft, 0) = zero and entries(mleft, 1) = zero
+         and entries(mleft, 2) = entries(-A(h)/3, 1)
+         and makelist(entries(mmiddle, k), k, 0, 4) = makelist(zero, k, 0, 4)
+         and entries(mmiddle, 5) # zero
+      then "(PASS: left node first order, midpoint fourth, for a non-commuting family too)"
+      else "(FAIL)")$
