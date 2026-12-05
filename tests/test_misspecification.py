@@ -442,9 +442,12 @@ def test_the_gate_s_p_value_reads_the_same_in_any_units(
     eigenvalues were its largest's rounding, the weights summed to 31.7 against ``tr(W S)`` of
     3.3e-5 with both states at 1e-12, and the free plan's p-value read 0.5 against 0.983 at unit
     scale; with the first state at 1e-6 it read 0.998. Read with each parameter at its scale on the
-    log, every unit here reads the unit scale's p-value to 1e-12."""
+    log, every unit here reads the unit scale's p-value to the plan's own accuracy: to 1e-12 where
+    both descents stop at the same step, as on x86-64; on macOS's arm64 the descent with the first
+    action in units of 1e-3 stopped one step sooner (20 for 21), within its first-order tolerance
+    both times, and the p-value read 1.3e-8 apart."""
     at_unit_scale = _gate_in((1.0, 1.0), 1.0, held).p_value
-    assert abs(_gate_in(states, lever, held).p_value - at_unit_scale) <= 1e-10
+    assert abs(_gate_in(states, lever, held).p_value - at_unit_scale) <= 1e-7
 
 
 # --- refusals -------------------------------------------------------------------------------------
