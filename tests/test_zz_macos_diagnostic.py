@@ -20,11 +20,12 @@ def test_print_the_gate_in_other_units(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(T, "misspecification_cost", keep)
     rows = []
     for states, lever in [((1.0, 1.0), 1.0), ((1.0, 1.0), 1e-3)]:
-        g = T._gate_in(states, lever, True)
+        g = T._gate_in.__wrapped__(states, lever, True)
         plan = seen[-1][0]
         rows.append(
             f"lever={lever} p={g.p_value!r} cost={g.cost!r} noise={g.noise!r} unseen={g.unseen} "
             f"status={plan.solver_status} iters={plan.solver_iterations} task={plan.task_cost!r} "
-            f"u0={np.asarray(plan.actions)[0].tolist()}"
+            f"u0={np.asarray(plan.actions)[0].tolist()} "
+            f"traj_end={np.asarray(plan.trajectory)[-1].tolist()}"
         )
     pytest.fail("\n".join(rows))
