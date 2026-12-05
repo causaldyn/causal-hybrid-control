@@ -1042,7 +1042,9 @@ def _allocated():
 
 
 @pytest.mark.parametrize(
-    ("currency", "outcome"), [(1e-3, 1.0), (1e3, 1.0), (1.0, 1e-3), (1.0, 1e3), (1e3, 1e-3)]
+    ("currency", "outcome"),
+    # at 1e-6 the half above the first cut, whose floors spend the budget, sums a bit past it
+    [(1e-3, 1.0), (1e3, 1.0), (1.0, 1e-3), (1.0, 1e3), (1e3, 1e-3), (1e-6, 1.0)],
 )
 def test_a_plan_on_s_curves_reads_the_same_in_any_currency_and_outcome_units(
     currency: float, outcome: float

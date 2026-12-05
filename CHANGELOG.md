@@ -43,6 +43,15 @@ experimental may change in any minor release (`docs/api/index.md`).
 
 ### Fixed
 
+- **`allocate`'s search keeps a box whose floors or caps spend the budget to within rounding.**
+  The cut at the best plan's own rate leaves a half whose floors sum to the budget, and the test
+  of whether a split of the budget fits in it was exact, so the last bit of that sum kept or
+  dropped the half: in other currency units, or on a host whose kernels round differently, the
+  same plan was searched in 2 boxes instead of 3. The test now allows the sum's rounding,
+  `n * eps * |budget|` for `n` channels. Such a half holds one split, the one at its floors; on
+  the case found the plan, its worth, bound and price read the same either way, and only `boxes`
+  moved.
+
 - **`RecedingHorizon` no longer compiles its descent again when a caller sets `lam_supp` or
   `lam_unc` to a new Python float between steps.** `equinox.filter_jit` makes a Python float a
   constant of the program, so each new weight compiled the penalised descent again, and the class

@@ -214,7 +214,12 @@ def _branch_and_bound(  # noqa: C901, PLR0912, PLR0915
                     child_high[after] = np.minimum(child_high[after], cap)
             # a split of the budget fits, or the budget is free, within its span
             if charge is None:
-                fits = float(child_low.sum()) <= target <= float(child_high.sum())
+                # a half whose floors or caps spend the budget to within rounding holds the one
+                # split at that end, as it does in exact arithmetic: the cut at the plan's own
+                # rate makes such a half, and an exact test kept or dropped it by the sums' last
+                # bit, which the units and the host's kernels move
+                slack = child_low.size * _EPS * abs(target)
+                fits = float(child_low.sum()) - slack <= target <= float(child_high.sum()) + slack
             else:
                 fits = span is None or (
                     periods * float(child_low.sum()) <= span[1]
