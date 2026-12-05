@@ -118,8 +118,9 @@ plt.show()
 # printed line shows the one-step fit on the same trajectories without noise, and it depends on the
 # machine: without noise the 1500 Adam steps end at a slightly different minimum on each CPU's
 # floating-point kernels, and the 60-step rollout magnifies the difference. On the x86-64 Linux
-# machine that made these outputs it reads 6.0e-06; on an arm64 Mac it has read 3.1e-04, above the
-# multi-step line. The two noisy lines move by about 5% between the two, and keep their order.
+# machine that made these outputs it reads 3.4e-07 on jax 0.12.1, and read 6.0e-06 on jax 0.11.2; on
+# an arm64 Mac it has read 3.1e-04, above the multi-step line. The two noisy lines move by about 5%
+# between the two, and keep their order.
 
 # %%
 horizon, n_traj = 15, 300

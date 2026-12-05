@@ -7,6 +7,19 @@ experimental may change in any minor release (`docs/api/index.md`).
 
 ## [Unreleased]
 
+## [1.7.0] — 2026-12-05
+
+A default changes, as 1.6.0 announced, so a minor release. `GateConfig.rollback_restart` is 250
+by default (*experimental*): a deployed zone's rollback reads a mixture of e-processes started
+every 250 decisions after the DEPLOY, so it reads a turn long after the DEPLOY, and
+`rollback_restart=0` keeps the reading of 1.6.0; ADR 0146's power and null cells are printed below
+under both defaults, and no null cell exceeds `alpha_harm`. Fixed: `allocate`'s search no longer
+keeps or drops a box by the last bit of its floors' sum; `RecedingHorizon` no longer compiles its
+descent again at each new Python-float weight; and the research tier's
+`dual_weighted_error_estimate` integrates the transition at fourth order, not first, with no rank
+of P4's tables moved. Development moves to CPython 3.15 and the newest lock; no runtime floor
+moves.
+
 ### Changed
 
 - **`GateConfig.rollback_restart` is 250 by default** (*experimental*), the starts weighted as the
@@ -9285,6 +9298,7 @@ as interventions, not correlations.
 - **Tooling** — `src`-layout, `uv`-managed, `py.typed`; `ruff` + astral `ty` gates; CI test matrix on
   Python 3.12 / 3.13 / 3.14.
 
+[1.7.0]: https://github.com/causaldyn/causal-hybrid-control/releases/tag/v1.7.0
 [1.6.0]: https://github.com/causaldyn/causal-hybrid-control/releases/tag/v1.6.0
 [1.5.0]: https://github.com/causaldyn/causal-hybrid-control/releases/tag/v1.5.0
 [1.4.0]: https://github.com/causaldyn/causal-hybrid-control/releases/tag/v1.4.0
