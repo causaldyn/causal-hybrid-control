@@ -413,6 +413,56 @@ def test_a_restarted_rollback_catches_a_contrast_that_turns_after_its_deploy() -
         assert least <= sum(at > 3000 for _, at in paths) <= most
 
 
+def _drifting_contrast(path: int) -> tuple[str, int]:
+    """The documented contrast drifting instead of turning, on path ``path``'s own stream, read
+    every 50 decisions: the candidate's action pays ``0.5 + d_t`` and the other ``0.5 - d_t``, with
+    ``d_t = 0.1 (1 - t / 1500)``, so the contrast ``0.6 d_t`` falls from +0.06 at a constant rate
+    through 0 at decision 1500. The verdict that ended the zone's shadow and experiment, and the
+    decisions read by then."""
+    pb, pc, batch = 0.5, 0.8, 50
+    config = GateConfig(
+        delta=0.0, delta_harm=0.0, min_effect=0.03, horizon=6000, rollback_restart=0
+    )
+    plan = ZonePlan(chi2=pc**2 / pb + (1 - pc) ** 2 / (1 - pb) - 1.0, tv=pc - pb)
+    rng = np.random.default_rng(path)
+    gate = DeploymentGate({"z": plan}, config)
+    for k in range(6000 // batch):
+        mode = gate.mode("z")
+        p = {"shadow": pb, "experiment": (1 - config.rho) * pb + config.rho * pc}[mode]
+        a = rng.random(batch) < p
+        drift = 0.1 * (1.0 - (k * batch + np.arange(batch)) / 1500)
+        r = (rng.random(batch) < np.where(a, 0.5 + drift, 0.5 - drift)).astype(float)
+        logged = ZoneBatch(
+            r, np.where(a, pc, 1 - pc), np.where(a, pb, 1 - pb), np.where(a, p, 1 - p)
+        )
+        verdict = gate.update({"z": logged})["z"]
+        if verdict not in ("shadow", "experiment"):
+            return verdict, (k + 1) * batch
+    return gate.mode("z"), -1
+
+
+def test_a_contrast_that_drifts_down_slowly_is_deployed_on_the_decisions_it_read() -> None:
+    """The premise the gate states, a contrast that holds still, broken before any DEPLOY: +0.06
+    falling steadily through 0 at decision 1500. A DEPLOY rejects the null that every decision's
+    contrast, given the past, is at most ``delta``; the mean contrast over the first ``n``
+    decisions, ``0.06 (1 - n / 3000)``, stays above 0 until decision 3000. Each of 60 paths ended
+    in a verdict: 36 DEPLOYs (130 of 200), each read before decision 3000, where that mean still
+    beat the baseline, and the rest HOLDs for harm, each read after it, from decision 3500 on,
+    where the mean had turned. Neither verdict reads the contrast now: on this stream one DEPLOY
+    came at decision 1850 (3 of 200), after the contrast had turned at 1500. Held still at +0.06,
+    the contrast is deployed on every path, as
+    ``test_a_contrast_that_turns_is_deployed_on_its_first_half`` reads it.
+    The count's bounds are three binomial standard errors from 130 of 200."""
+    paths = [_drifting_contrast(path) for path in range(60)]
+    deployed = [at for verdict, at in paths if verdict == "deploy"]
+    held = [at for verdict, at in paths if verdict == "hold"]
+    assert len(deployed) + len(held) == 60
+    assert 28 <= len(deployed) <= 50
+    assert all(at < 3000 for at in deployed)
+    assert all(at > 3000 for at in held)
+    assert any(at > 1500 for at in deployed)
+
+
 @pytest.mark.parametrize("horizon", [None, 1, 7, 60, 10_000])
 def test_a_restarted_rollback_is_the_mixture_of_e_processes_started_on_its_grid(
     horizon: int | None,
