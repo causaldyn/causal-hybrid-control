@@ -791,11 +791,12 @@ def _dgm_residual(game: LQMeanFieldGame, model: MeanFieldDGM, n_time: int = 21) 
 def _model_traces(
     game: LQMeanFieldGame, model: MeanFieldDGM, n_time: int
 ) -> tuple[np.ndarray, ...]:
-    """``(t, S, m, S', m', A)`` read off the trained model along the axis ``x = 0``.
+    """``(t, S, m, S', m', A, A_mid)`` read off the trained model along the axis ``x = 0``.
 
     ``V = P x^2/2 + S x + Z`` makes ``S(t) = V_x(t, 0)`` and ``P(t) = V_xx(t, 0)``, so the whole
     reduced state and its own closed-loop rate ``A = a - b^2 P/r`` come from the network by
-    differentiation -- no reference solution anywhere.
+    differentiation -- no reference solution anywhere. ``A_mid`` is that rate at the midpoint of
+    each step, read off the network as well: RK4's inner stages need it there.
     """
     mean_terminal = model.mean(jnp.asarray(game.horizon))
 
@@ -805,16 +806,42 @@ def _model_traces(
     def value_curvature(t: Array) -> Array:
         return jax.grad(jax.grad(lambda x: model.value_at(t, x, mean_terminal)))(jnp.asarray(0.0))
 
+    def closed_loop_rate(t: Array) -> np.ndarray:
+        return game.a - game.b**2 * np.asarray(jax.vmap(value_curvature)(t)) / game.r
+
     times = jnp.linspace(0.0, game.horizon, n_time)
-    curvature = np.asarray(jax.vmap(value_curvature)(times))
     return (
         np.asarray(times),
         np.asarray(jax.vmap(value_slope)(times)),
         np.asarray(jax.vmap(model.mean)(times)),
         np.asarray(jax.vmap(jax.grad(value_slope))(times)),
         np.asarray(jax.vmap(jax.grad(model.mean))(times)),
-        game.a - game.b**2 * curvature / game.r,
+        closed_loop_rate(times),
+        closed_loop_rate(0.5 * (times[:-1] + times[1:])),
     )
+
+
+def _rk4_transition(
+    times: np.ndarray, node_matrices: np.ndarray, middle_matrices: np.ndarray
+) -> np.ndarray:
+    """``Phi(t_i)`` of ``Phi' = A(t) Phi``, ``Phi(0) = I``, by classical RK4 on ``times``.
+
+    ``node_matrices[i]`` is ``A(t_i)`` and ``middle_matrices[i]`` is ``A`` at the midpoint of step
+    ``i``, where both inner stages read it. Read at the left node instead, the stages leave a local
+    error ``-a'(t_i) h^2/3`` for ``y' = a(t) y``, so the scheme is first order; the average of the
+    two nodes leaves ``a''(t_i) h^3/12``, second order; the midpoint leaves ``O(h^5)``, fourth
+    order, for the reduced matrix of a moving rate as well (``validation/rk4_midpoint_order.mac``).
+    """
+    transition = np.empty((times.size, *node_matrices.shape[1:]))
+    transition[0] = np.eye(node_matrices.shape[1])
+    for i in range(times.size - 1):
+        step = times[i + 1] - times[i]
+        k1 = node_matrices[i] @ transition[i]
+        k2 = middle_matrices[i] @ (transition[i] + 0.5 * step * k1)
+        k3 = middle_matrices[i] @ (transition[i] + 0.5 * step * k2)
+        k4 = node_matrices[i + 1] @ (transition[i] + step * k3)
+        transition[i + 1] = transition[i] + step / 6.0 * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+    return transition
 
 
 def dual_weighted_error_estimate(
@@ -849,11 +876,16 @@ def dual_weighted_error_estimate(
     Those three numbers are one configuration. Over five seeds, widths 32, 64 and 128, and Adam
     against L-BFGS (``residual_blindness_sweep``; ``just paper-4`` in ``causaldyn-bench``), this
     estimate ranks the error perfectly in 28 of 30 configurations and at ``0.976`` in the other
-    two; conditioning is positive in all 30 and perfect in none; and the raw residual ranks the
-    error backwards in 15 of 15 Adam configurations and FORWARDS in 13 of 15 L-BFGS ones -- its
-    size is bounded by the homogeneity, its order is decided by the optimiser. As a value rather
-    than a rank the estimate is within ``12%`` of the true error under Adam and within ``80%``
-    under L-BFGS: rank with it anywhere, quote it as a number only where it was measured.
+    two; conditioning is positive in all 30 and perfect in one (in none in the tables of
+    2026-09-27); and the raw residual ranks the error backwards in 15 of 15 Adam configurations
+    and FORWARDS in 13 of 15 L-BFGS ones -- its size is bounded by the homogeneity, its order is
+    decided by the optimiser. Every rank here is the same with RK4's inner stages at the left node,
+    where they read the rate through 1.6.0. As a value rather than a rank the estimate is within
+    ``12%`` of the true error under Adam (``0.1192``; ``0.1194`` at the left node, ``0.1201`` in
+    the tables of 2026-09-27). Under L-BFGS it is not: those tables read ``80%``, and at 1.6.0 width
+    64, seed 1 reads ``12.04`` (``12.26`` at the left node), an estimate of ``926`` against an
+    error of ``71`` at ``T = 0.79``. Rank with it anywhere, quote it as a number only where it was
+    measured.
 
     Scope: the estimate is exact for this affine family up to quadrature and autodiff error where
     the model's curvature ``V_xx`` is the Riccati root ``P``, since the quotient's ``M`` is the true
@@ -861,27 +893,26 @@ def dual_weighted_error_estimate(
     anti-monotone instance (coupling ``3``) at ``T = 0.7``, an affine path with ``V_xx = P + 0.05``
     and ``S_hat`` off by ``0.13`` reads ``2.509``. A trained :class:`MeanFieldDGM` has ``V_xx = P``
     only at ``t = T``, so the network's estimate carries its curvature error too (measured within
-    ``6%`` at a horizon where the error is ``72`` and the raw residual is at its smallest). For a
+    ``6%`` at a horizon where the error is ``72`` and the raw residual is at its smallest:
+    ``0.0601``, ``0.0603`` at the left node). The transition is RK4 with both inner stages at the
+    midpoint, where the rate is read off the network (:func:`_rk4_transition`). For a
     non-quadratic problem the same construction is the standard dual-weighted residual and is
     first-order, not exact.
     """
-    times, slope, mean, slope_rate, mean_rate, rate = _model_traces(game, model, n_time)
+    times, slope, mean, slope_rate, mean_rate, rate, middle_rate = _model_traces(
+        game, model, n_time
+    )
     b2r = game.b**2 / game.r
     coupling = game.q * game.coupling
     terminal_weight = game.riccati_root * game.terminal_coupling
 
-    def reduced(index: int) -> np.ndarray:
-        return np.array([[rate[index], -b2r], [coupling, -rate[index]]])
+    def reduced(rates: np.ndarray) -> np.ndarray:
+        matrices = np.empty((rates.size, 2, 2))
+        matrices[:, 0, 0], matrices[:, 0, 1] = rates, -b2r
+        matrices[:, 1, 0], matrices[:, 1, 1] = coupling, -rates
+        return matrices
 
-    transition = np.empty((times.size, 2, 2))
-    transition[0] = np.eye(2)
-    for i in range(times.size - 1):
-        step = times[i + 1] - times[i]
-        k1 = reduced(i) @ transition[i]
-        k2 = reduced(i) @ (transition[i] + 0.5 * step * k1)
-        k3 = reduced(i) @ (transition[i] + 0.5 * step * k2)
-        k4 = reduced(i + 1) @ (transition[i] + step * k3)
-        transition[i + 1] = transition[i] + step / 6.0 * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+    transition = _rk4_transition(times, reduced(rate), reduced(middle_rate))
 
     functional = np.array([terminal_weight, 1.0])
     denominator = float(functional @ transition[-1] @ np.array([0.0, 1.0]))

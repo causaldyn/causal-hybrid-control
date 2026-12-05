@@ -1,0 +1,64 @@
+/* A period in other units moves no step of the plan, and the channel by the exact factor
+   (tests/test_cross_module_invariants.py,
+   test_a_period_in_seconds_or_in_minutes_moves_no_decision).
+
+   Setting. The log's periods and dt are stamped in c times the time's units (c = 60: seconds for
+   minutes). The fit regresses (x_(t+1) - x_t) / dt on the features, and the plan steps the fitted
+   field f by Euler or RK4 over dt. With dt' = c dt:
+
+     STEP 1  the regression's target is 1/c times the old, and least squares is linear in it, so
+             every coefficient, drift and channel alike, is 1/c times the old: here a design of 5
+             rows and 3 features, in rationals.
+     STEP 2  Euler: x + dt' f/c = x + dt f, for a field of any form.
+     STEP 3  RK4: each stage of f/c over dt' is the stage of f over dt divided by c, so the step
+             dt' (k1 + 2 k2 + 2 k3 + k4) / 6 is the old one: on a control-affine field of degree 2
+             in two states and one lever, symbolically in c.
+     STEP 4  The same at c = 60 on rational numbers, and the scaled map moves the state by exactly
+             what the old one does.
+
+   The barrier's rate alpha is not scaled with dt here: prescribe reads it as 1 per unit of time
+   whatever the unit, which the test's strict xfail records.
+
+   Run: timeout 300 maxima --very-quiet -Q -b validation/time_units.mac */
+
+display2d : false$
+pass(ok) := if ok then "(PASS)" else "(FAIL)"$
+
+/* STEP 1 */
+X : matrix([1, 0, 2], [1, 1, -1], [1, 3, 0], [1, -2, 1], [1, 1, 1])$
+y : matrix([3/7], [-1/2], [5/3], [2], [-4/9])$
+ols(X, y) := invert(transpose(X) . X) . transpose(X) . y$
+s1 : ratsimp(ols(X, y / c) - ols(X, y) / c)$
+print("STEP 1  OLS on y/c less OLS on y, over c:", s1,
+      pass(every(lambda([e], e = 0), flatten(args(s1)))))$
+
+/* STEP 2 */
+f(x1, x2, u) := [a1*x1 + a2*x2 + a3*x1^2 + (b1 + b2*x2)*u,
+                 a4*x1*x2 + a5*x2 + (b3 + b4*x1)*u]$
+fc(x1, x2, u) := f(x1, x2, u) / c$
+eulerstep(g, h, x1, x2, u) := [x1, x2] + h * g(x1, x2, u)$
+s2 : ratsimp(eulerstep(fc, c*h, x1, x2, u) - eulerstep(f, h, x1, x2, u))$
+print("STEP 2  Euler step of f/c over c dt less that of f over dt:", s2,
+      pass(s2 = [0, 0]))$
+
+/* STEP 3 */
+rk4step(g, h, x1, x2, u) := block([k1, k2, k3, k4],
+  k1 : g(x1, x2, u),
+  k2 : g(x1 + h/2*k1[1], x2 + h/2*k1[2], u),
+  k3 : g(x1 + h/2*k2[1], x2 + h/2*k2[2], u),
+  k4 : g(x1 + h*k3[1], x2 + h*k3[2], u),
+  [x1, x2] + h/6 * (k1 + 2*k2 + 2*k3 + k4))$
+s3 : ratsimp(rk4step(fc, c*h, x1, x2, u) - rk4step(f, h, x1, x2, u))$
+print("STEP 3  RK4 step of f/c over c dt less that of f over dt:", s3,
+      pass(s3 = [0, 0]))$
+
+/* STEP 4 */
+numbers : [a1 = -1/2, a2 = 3/10, a3 = 1/8, a4 = -1/4, a5 = 1/4, b1 = 4/5, b2 = 1/3, b3 = -2/5,
+          b4 = 1/7]$
+at60(stepper) := subst(numbers, stepper(fc, 60*(1/10), 1/5, -1/3, 3/2))$
+at1(stepper) := subst(numbers, stepper(f, 1/10, 1/5, -1/3, 3/2))$
+s4e : subst(c = 60, at60(eulerstep)) - at1(eulerstep)$
+s4r : ratsimp(subst(c = 60, at60(rk4step)) - at1(rk4step))$
+print("STEP 4  at c = 60, dt = 1/10 minute, in rationals: Euler", at1(eulerstep), "less scaled:",
+      s4e, "; RK4", at1(rk4step), "less scaled:", s4r,
+      pass(s4e = [0, 0] and s4r = [0, 0] and every(ratnump, at1(rk4step))))$

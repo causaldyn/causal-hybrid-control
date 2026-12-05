@@ -333,9 +333,10 @@ def test_on_a_drifting_plant_the_loop_keeps_its_mean_miss_within_the_bound() -> 
 @pytest.mark.parametrize("initial", [0.0, 0.75])
 def test_the_first_plan_is_the_controllers_own_at_that_weight(initial: float) -> None:
     """The weight goes in as a numpy float, which the descent reads as an input rather than a
-    constant of its program; the plan is the one a Python float gives. Bit for bit on Linux, but
-    XLA may fold a constant weight of 0 out of the program, and macOS's runner then read the last
-    bits otherwise: the same plan, to rounding."""
+    constant of its program; the plan is the one the controller gives at that weight, and the one
+    a Python float gives (``tests/test_receding_horizon.py``). Bit for bit on Linux, but XLA may
+    fold a constant weight of 0 out of the program, and macOS's runner then read the last bits
+    otherwise: the same plan, to rounding."""
     pessimism = ConformalPessimism(initial, target=0.2, step=0.5, bound=1.0, safe=2.0)
     plan = ConformalHorizon(_controller(), pessimism).step(jnp.array([0.2]))
     plain = _controller(initial).step(jnp.array([0.2]))
@@ -346,8 +347,9 @@ def test_the_first_plan_is_the_controllers_own_at_that_weight(initial: float) ->
 
 def test_a_moving_weight_compiles_nothing_after_the_first_two_steps() -> None:
     """The first step at a weight of 0 and the second off it take the two paths the radius' norm
-    has, and every step after reuses them. A Python float is a constant of the program instead:
-    the same controller planning at a new one compiles the descent again."""
+    has, and every step after reuses them. A Python float set on the controller compiles nothing
+    either: its ``step`` hands the weight over as a numpy float too. Up to 1.6.0 it was a constant
+    of the program, and the controller planning at a new one compiled the descent again."""
     jax.clear_caches()
     pessimism = ConformalPessimism(0.0, target=0.2, step=0.5, bound=1.0, safe=2.0)
     loop = ConformalHorizon(_controller(), pessimism)
@@ -369,7 +371,7 @@ def test_a_moving_weight_compiles_nothing_after_the_first_two_steps() -> None:
     loop.controller.lam_unc = 1.3
     with _compilations() as compiled:
         loop.controller.step(x, 6 * DT)
-    assert compiled != []
+    assert compiled == []
 
 
 def test_under_a_barrier_a_moving_weight_compiles_nothing_after_the_first_two_steps(

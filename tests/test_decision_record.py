@@ -14,6 +14,7 @@ import copy
 import dataclasses
 import hashlib
 import json
+import logging
 import math
 from typing import Any
 
@@ -1396,3 +1397,34 @@ def test_an_edge_s_provenance_is_not_part_of_the_graph_s_equality() -> None:
 def test_an_edge_s_provenance_is_checked(make: Any, match: str) -> None:
     with pytest.raises(ValueError, match=match):
         make()
+
+
+# The programs the quickstart's first prescribe compiles after jax.clear_caches(), per version of
+# jax the lockfile resolves: a count, not a time. A change that raises one says so in the
+# changelog and raises it here; one that lowers it lowers it here.
+FIRST_PRESCRIBE_PROGRAMS = {"0.10.2": 723, "0.11.2": 717}
+
+
+@pytest.mark.skipif(
+    jax.__version__ not in FIRST_PRESCRIBE_PROGRAMS,
+    reason="the count is pinned for the jax versions uv.lock resolves",
+)
+def test_the_quickstart_s_first_prescription_compiles_no_more_programs_than_pinned() -> None:
+    """The deterministic part of a cold start: how many programs the first ``prescribe`` compiles,
+    counted on ``jax.log_compiles``."""
+    compiled: list[str] = []
+
+    class Record(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            if record.getMessage().startswith("Compiling "):
+                compiled.append(record.getMessage().split(" ")[1])
+
+    jax.clear_caches()
+    handler, logger = Record(), logging.getLogger("jax")
+    logger.addHandler(handler)
+    try:
+        with jax.log_compiles(True):
+            _quickstart()
+    finally:
+        logger.removeHandler(handler)
+    assert len(compiled) <= FIRST_PRESCRIBE_PROGRAMS[jax.__version__]

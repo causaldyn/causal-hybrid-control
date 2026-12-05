@@ -1,0 +1,52 @@
+name: latest
+
+# What `pip install causal-hybrid-control` resolves today, which no leg of ci.yml runs: each of
+# those installs uv.lock's versions or, in `test-lowest`, the floors, where a fresh install takes
+# the newest release every range in pyproject.toml admits -- on Python 3.12 or newer, a jax the
+# lock may not have reached. The wheel is built and installed with no lock, and the versions it
+# resolved go to the log. The quickstart runs on every change; the whole suite runs weekly and on
+# demand, since a new jax arrives without a commit here. Its own workflow, so that the weekly run
+# is this leg's alone and not every job of ci.yml's.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 4 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-latest:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Build the wheel
+        run: uv build --wheel --out-dir dist
+      - name: Install the wheel with no lock
+        run: |
+          uv venv fresh
+          uv pip install --python fresh/bin/python dist/*.whl
+          uv pip list --python fresh/bin/python
+      - name: Quickstart
+        # -I: the script imports the installed wheel, not the checkout's sources
+        run: fresh/bin/python -I docs/quickstart.py
+      - name: The whole suite
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        # the dev group adds the test tools beside the wheel, and the list after it shows whether
+        # they moved any of its dependencies; src/ is never on the path, so the tests read the
+        # installed package
+        run: |
+          uv pip install --python fresh/bin/python --group dev
+          uv pip list --python fresh/bin/python
+          fresh/bin/python -m pytest -n 2 --dist loadfile
