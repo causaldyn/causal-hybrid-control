@@ -7,6 +7,7 @@
 [![doi](https://zenodo.org/badge/DOI/10.5281/zenodo.21737789.svg)](https://doi.org/10.5281/zenodo.21737789)
 [![docs](https://img.shields.io/website?url=https%3A%2F%2Fcausaldyn.github.io%2Fcausal-hybrid-control%2F&label=docs)](https://causaldyn.github.io/causal-hybrid-control/)
 [![scorecard](https://api.scorecard.dev/projects/github.com/causaldyn/causal-hybrid-control/badge)](https://scorecard.dev/viewer/?uri=github.com/causaldyn/causal-hybrid-control)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17495/badge)](https://www.bestpractices.dev/projects/17495)
 
 **Decisions from logged data, when the data is confounded.** `chc` learns what an action does from
 logs that a policy wrote, plans actions under limits, and states how far each plan can be trusted.
