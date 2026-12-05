@@ -289,7 +289,9 @@ def test_below_the_certified_crowding_the_logs_keep_their_bits(
     seed: int, payment: str, dither: float, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The published markets, ``beta*congestion = 5``, log what the plain solve damped by 1/2 logs,
-    bit for bit, with and without a dither and paid either way."""
+    with and without a dither and paid either way, to rounding: since jaxlib 0.12.1 XLA compiles
+    the checked solve apart from the plain one, and they part in the last bits (an entry of ``y``
+    by 13 ulps), where another damping would part them at the solve's tolerance."""
     market = SharedStateMarket(seed=seed, payment=payment)  # type: ignore[arg-type]
     logs = market.generate_logs(40, jax.random.key(seed + 5), dither=dither)
     monkeypatch.setattr(
@@ -302,7 +304,10 @@ def test_below_the_certified_crowding_the_logs_keep_their_bits(
     plain = market.generate_logs(40, jax.random.key(seed + 5), dither=dither)
     assert sorted(logs) == sorted(plain)
     for name in logs:
-        np.testing.assert_array_equal(np.asarray(logs[name]), np.asarray(plain[name]))
+        expected = np.asarray(plain[name])
+        np.testing.assert_allclose(
+            np.asarray(logs[name]), expected, rtol=0.0, atol=1e-14 * float(np.abs(expected).max())
+        )
 
 
 def test_the_oracle_takes_no_step_count() -> None:

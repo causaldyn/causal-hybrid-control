@@ -43,6 +43,15 @@ experimental may change in any minor release (`docs/api/index.md`).
 
 ### Fixed
 
+- **`allocate`'s search keeps a box whose floors or caps spend the budget to within rounding.**
+  The cut at the best plan's own rate leaves a half whose floors sum to the budget, and the test
+  of whether a split of the budget fits in it was exact, so the last bit of that sum kept or
+  dropped the half: in other currency units, or on a host whose kernels round differently, the
+  same plan was searched in 2 boxes instead of 3. The test now allows the sum's rounding,
+  `n * eps * |budget|` for `n` channels. Such a half holds one split, the one at its floors; on
+  the case found the plan, its worth, bound and price read the same either way, and only `boxes`
+  moved.
+
 - **`RecedingHorizon` no longer compiles its descent again when a caller sets `lam_supp` or
   `lam_unc` to a new Python float between steps.** `equinox.filter_jit` makes a Python float a
   constant of the program, so each new weight compiled the penalised descent again, and the class
@@ -87,8 +96,13 @@ experimental may change in any minor release (`docs/api/index.md`).
 
 ### Notes
 
+- The development interpreter is CPython 3.15 (`.python-version`), and the single-version CI jobs
+  move from 3.14 to 3.15; the fuzz job stays on 3.14, the newest CPython atheris ships wheels for.
+  The lock takes the newest release of every package (jax 0.12.1 where Python 3.12 or later runs
+  it, numpy 2.5.5, ty 1.2.0 among them), and every workflow action moves to its newest release.
+  No runtime floor moves.
 - **The programs a first `prescribe` compiles are counted.** After `jax.clear_caches()`, the
-  quickstart's first `prescribe` compiled 717 programs on jax 0.11.2 and 723 on jax 0.10.2, the
+  quickstart's first `prescribe` compiled 717 programs on jax 0.12.1 and 723 on jax 0.10.2, the
   versions `uv.lock` resolves; a test holds each count as a ceiling, so a change that raises one
   says so here. A count, not a time.
 - **A period in other units moves no decision, but for the barrier's audit.** The same log with

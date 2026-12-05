@@ -1402,7 +1402,7 @@ def test_an_edge_s_provenance_is_checked(make: Any, match: str) -> None:
 # The programs the quickstart's first prescribe compiles after jax.clear_caches(), per version of
 # jax the lockfile resolves: a count, not a time. A change that raises one says so in the
 # changelog and raises it here; one that lowers it lowers it here.
-FIRST_PRESCRIBE_PROGRAMS = {"0.10.2": 723, "0.11.2": 717}
+FIRST_PRESCRIBE_PROGRAMS = {"0.10.2": 723, "0.12.1": 717}
 
 
 @pytest.mark.skipif(
