@@ -130,3 +130,8 @@ def test_measure_refuses_to_start_when_the_gate_is_red(
         perf.main(["measure", "--out", str(out)])
     assert (out / "gate.txt").read_text() == "NOT READY -- load 2.1\n"
     assert not (out / "perf.json").exists()
+
+
+def test_the_record_shows_a_gate_under_home_from_tilde() -> None:
+    assert perf.shown(Path.home() / ".claude" / "bench-ready.sh") == "~/.claude/bench-ready.sh"
+    assert perf.shown(Path("/x/bench-ready.sh")) == "/x/bench-ready.sh"

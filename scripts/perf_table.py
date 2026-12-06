@@ -100,6 +100,14 @@ STEADY = 0.05
 SMOKE = "SMOKE: not a measurement"
 
 
+def shown(path: Path) -> str:
+    """The path as the record shows it: under the home directory, from ``~``."""
+    # The record is committed to a public repository, and the home directory names an account.
+    if path.is_relative_to(Path.home()):
+        return f"~/{path.relative_to(Path.home())}"
+    return str(path)
+
+
 def ready(gate: Path) -> tuple[int, str]:
     done = subprocess.run(
         ["bash", str(gate)], capture_output=True, text=True, timeout=120, check=False
@@ -319,7 +327,10 @@ def measure(args: argparse.Namespace) -> None:
         "placement": "not read (needs root)",
         "versions": versions(),
         "commit": commit(),
-        "gate": {"path": str(args.gate), "start": {"exit": gate_start[0], "output": gate_start[1]}},
+        "gate": {
+            "path": shown(args.gate),
+            "start": {"exit": gate_start[0], "output": gate_start[1]},
+        },
         "machine": {"start": machine(args.cpu)},
         "order": [],
         "processes": [],
