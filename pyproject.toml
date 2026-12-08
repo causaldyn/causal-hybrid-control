@@ -153,6 +153,7 @@ include = [
     "/NOTICE",
     "/README.md",
     "/SECURITY.md",
+    "/SKILL.md",
     "/justfile",
     "/mkdocs.yml",
     "/pyproject.toml",
