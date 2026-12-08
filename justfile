@@ -236,6 +236,13 @@ counts:
 bench:
     uv run python scripts/run_benchmark.py
 
+# Refuses to start unless bench-ready.sh says the machine is quiet. Arguments go to
+# `scripts/perf_table.py measure`; `--smoke --out <dir>` runs anyway, as no measurement.
+# The wall time of `bench`'s tasks and of the filter over geos, into results/perf/<date>/.
+[positional-arguments]
+perf *args:
+    uv run python scripts/perf_table.py measure "$@"
+
 flagship:
     uv run --group viz python scripts/flagship_demo.py
 
