@@ -160,10 +160,12 @@ claims = {name: held.claim() for name, held in carried.items() if held is not No
 
 
 def usable(claims: dict) -> bool:
-    """Usable for a decision: no claim refused, the descent converged, double precision."""
+    """Usable for a decision: the graph identifies the effect, no claim refused, the descent
+    converged, double precision."""
     run = prescription.run
     return (
-        all(claim.decision_use != "refused" for claim in claims.values())
+        certificate.identification == "identified"
+        and all(claim.decision_use != "refused" for claim in claims.values())
         and run.solver_status == "converged"
         and run.x64
     )
@@ -180,11 +182,12 @@ print("usable:", usable(claims), "rests on:", rests_on)
 the graph does not identify the effect, no tube was read or no step is certified, the log does
 not determine the plan's path, or a test of a premise rejects. The claims derive that, and the
 gate adds nothing to it. Beside the claims it reads what no claim covers: the solver's status in
-`run.solver_status`, and the precision in `run.x64`. Where the gate fails, skip step 5 and write
+`run.solver_status`, and the precision in `run.x64`. It also asks for `identified`: an asserted
+adjustment set leaves the decision claim `conditional`, since nothing checked the set, and a
+decision does not rest on a set nothing checked. Where the gate fails, skip step 5 and write
 the record: where no plan was made, its `schedule` is null and `certificate.reason` says why.
 Where it passes, the decision is `conditional`, never more: `rests_on` names the premises it rests
-on that nothing here checked, as `graph` and `noise`, and the report states them. An asserted
-adjustment adds `identified` to them.
+on that nothing here checked, as `graph` and `noise`, and the report states them.
 
 ## 5. Evaluate from later logs
 

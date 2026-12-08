@@ -7,7 +7,8 @@ Then seven refusals, each set against the library's own verdict: a confounder de
 lever the log never moved, a lever whose `lo` is above its `hi`, a panel the reader refuses, a
 replay under the other precision, an evaluation the later logs cannot support, and an asserted
 adjustment. Where the library makes no plan or raises, the skill's report holds no schedule and
-the library's reason.
+the library's reason. An asserted adjustment gets a plan from the library; the skill's gate, which
+asks for `identified`, does not pass it on, and its record says `asserted`.
 
 The schema is checked by the structural checker below, not by a validator: `jsonschema` is not a
 dependency of the tests. The checker reads the subset the schema keeps to, and fails on any other
@@ -377,10 +378,7 @@ def refusals(walked: tuple[dict[str, Any], dict[str, Any]]) -> dict[str, Any]:
 
     namespace = stand_in()
     report = run(namespace, edited(CODE[1:], ("adjustment=graph,", 'adjustment=["demand"],')))
-    later = Panel.from_frame(namespace["later"], unit="region", time="week", seed=1)
-    with pytest.raises(DecisionError) as asserted:
-        namespace["prescription"].evaluate(later)
-    out["asserted"] = report, asserted.value, namespace
+    out["asserted"] = report, None, namespace
     return out
 
 
@@ -415,13 +413,13 @@ def test_an_evaluation_the_later_logs_cannot_support_is_refused(refusals: dict[s
     )
 
 
-def test_an_asserted_adjustment_reads_asserted_and_its_evaluation_is_refused(
+def test_an_asserted_adjustment_reads_asserted_and_fails_the_gate(
     refusals: dict[str, Any],
 ) -> None:
-    """The set the graph derives, asserted: the decision rests on ``identified`` as well, and an
-    asserted set is what the levers were logged on, outside the plan's states, which the
-    evaluation refuses."""
-    report, error, namespace = refusals["asserted"]
+    """The set the graph derives, asserted: the decision claim is only ``conditional`` on
+    ``identified``, and the gate, which asks for ``identified``, does not pass it to evaluation.
+    The library made a plan, so the record keeps its schedule and says ``asserted``."""
+    report, _, namespace = refusals["asserted"]
     certificate = namespace["prescription"].certificate
     assert (certificate.identification, certificate.adjustment.covariates) == (
         "asserted",
@@ -431,8 +429,10 @@ def test_an_asserted_adjustment_reads_asserted_and_its_evaluation_is_refused(
     assert decision.decision_use == "conditional"
     assert "identified" in decision.unchecked
     assert "identified" in namespace["rests_on"]
-    _refused(report, "evaluate", error)
-    assert "outside the plan's state" in report["reason"]
+    assert not namespace["usable"](namespace["claims"])
+    assert "evaluation" not in namespace["claims"]
+    assert report["certificate"]["identification"] == "asserted"
+    assert check(report)[0] == []
 
 
 def test_the_refusals_hold_each_key_the_refusal_declares(refusals: dict[str, Any]) -> None:
