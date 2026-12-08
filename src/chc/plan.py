@@ -253,7 +253,8 @@ class CausalPlan:
     _claim_form: ClassVar[ClaimForm] = ClaimForm(
         what=(
             "the gap between the plan's rollout on the model and on the plant, step by step, and "
-            "the prefix that stays inside tolerance"
+            "the prefix that stays inside tolerance; the pendulum and BOPTEST case studies "
+            "measure the tube's coverage"
         ),
         object="realisation",
         premises=(
@@ -3557,8 +3558,9 @@ class SafetyCertificate:
             ),
             (
                 "drift",
-                "the plant's drift is the model's, or within drift_error of it; without "
-                "drift_error the deviation covers the channel's error alone",
+                "the plant's drift is the model's, or within drift_error of it "
+                "(experimental); without drift_error the deviation covers the channel's error "
+                "alone",
             ),
             (
                 "room",
