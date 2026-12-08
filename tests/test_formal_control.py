@@ -117,6 +117,14 @@ FORMAL_LINKS = {
     },
     "chc.plan.PlanRegretBound": {
         "cites": ("constrained_plan_regret.mac", "constrained_plan_regret.v"),
+        "lemmas": (
+            "strong_convexity_turns_a_gain_bound_into_a_regret_bound",
+            "the_box_only_tightens_the_bound",
+            "the_box_separates_into_per_lever_terms",
+            "a_separable_bound_is_a_regret_bound",
+            "the_frank_wolfe_gap_bounds_the_gain",
+            "the_constrained_gap_vanishes_at_a_clipped_optimum",
+        ),
         "via": "plan_regret_bound",
         "tests": (
             "test_plan_regret_bound_orders_its_three_numbers",
