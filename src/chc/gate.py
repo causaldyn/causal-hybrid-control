@@ -209,6 +209,7 @@ from numpy.typing import ArrayLike, NDArray
 from scipy import special
 from scipy.optimize import brentq
 
+from chc.claim import Claim, ClaimForm
 from chc.frames import _real_numbers
 from chc.misspecification import _mixture_weights
 from chc.mpc import RecedingHorizon
@@ -2312,6 +2313,48 @@ class DeploymentGate:
 
     def mode(self, zone: str) -> GateMode:
         return self._zones[zone].mode
+
+    _claim_form: ClassVar[ClaimForm] = ClaimForm(
+        what=(
+            "the expected share of wrong DEPLOY decisions across zones, at most alpha at every read"
+        ),
+        object="population",
+        premises=(
+            ("propensities", "the propensities were logged at decision time, not fitted later"),
+            ("no_spillover", "each zone's null holds given every zone's past"),
+            ("no_carryover", "a decision's reward does not depend on earlier decisions"),
+            ("rewards", "the rewards lie in [0, 1]"),
+            ("steady_contrast", "the contrast holds still over the decisions read"),
+        ),
+    )
+
+    def claim(self) -> Claim:
+        """The gate's guarantee, as its evidence stands now, as one :class:`chc.claim.Claim`.
+        *Experimental.*
+
+        Carryover is tested where every zone runs the carryover check, and a warning refuses the
+        claim; the rewards are checked, since a batch outside ``[0, 1]`` is refused."""
+        checks = [zone.carryover for zone in self._zones.values()]
+        tested = all(check is not None for check in checks)
+        warned = [
+            name for name, zone in self._zones.items() if zone.carryover and zone.carryover.warned
+        ]
+        config = self.config
+        return self._claim_form.fill(
+            {
+                "propensities": "assumed",
+                "no_spillover": "assumed",
+                "no_carryover": "tested" if tested else "assumed",
+                "rewards": "checked",
+                "steady_contrast": "assumed",
+            },
+            scope={"zones": len(self._zones)},
+            errors={
+                "alpha": ("statistical", config.alpha),
+                "alpha_harm": ("statistical", config.alpha_harm),
+            },
+            refusals=[f"carryover was warned of in {', '.join(warned)}"] if warned else [],
+        )
 
     def update(self, batches: Mapping[str, ZoneBatch | BlockBatch]) -> dict[str, Verdict]:  # noqa: C901, PLR0912
         """Add each zone's batch to its evidence and return every zone's verdict.

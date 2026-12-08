@@ -57,7 +57,7 @@ import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from itertools import combinations_with_replacement
-from typing import Literal
+from typing import ClassVar, Literal
 
 import jax
 import jax.numpy as jnp
@@ -88,6 +88,7 @@ from chc.causal import (
     _ridge_predict,
     _stream_key,
 )
+from chc.claim import REJECTION_LEVEL, Claim, ClaimForm
 from chc.dynamics import DrivenDynamics, Dynamics, HybridDynamics
 from chc.frames import _at, _real_entries, _real_numbers, _unmasked
 from chc.integrate import rk4_step
@@ -2916,6 +2917,33 @@ class OmittedConfounderBound:
     robustness_value: float
     robustness_value_ci: float
 
+    _claim_form: ClassVar[ClaimForm] = ClaimForm(
+        what=(
+            "how far a confounder the adjustment set left out, of the strength stated, could move "
+            "a linear functional of the channel"
+        ),
+        object="estimate",
+        premises=(
+            ("strength", "the confounder is no stronger than cf_y, cf_d and rho state"),
+            ("partially_linear", "the rate is partially linear in the levers' channel"),
+        ),
+        basis=("validation/omitted_confounder_bound.mac",),
+    )
+
+    def claim(self) -> Claim:
+        """The bound as one :class:`chc.claim.Claim`. *Experimental.*
+
+        The confidence bounds' level is the caller's and is not kept, so the claim's level is
+        None and its sampling part is read at that level."""
+        sampling = max(self.lower - self.ci_lower, self.ci_upper - self.upper)
+        return self._claim_form.fill(
+            {"strength": "assumed", "partially_linear": "assumed"},
+            errors={
+                "confounding": ("model", self.strength * self.bias_scale),
+                "sampling": ("statistical", sampling),
+            },
+        )
+
 
 def omitted_confounder_bound(  # noqa: C901, PLR0915
     fit: CausalDynamicsFit,
@@ -3775,6 +3803,29 @@ class LagCheck:
     lag: int | None  # the lag of the slope largest in ``t``, over the states and levers
     transitions: int  # the transitions whose unit's levers ``lags`` periods back are in the log
     groups: int  # ``G``: the groups among them
+
+    _claim_form: ClassVar[ClaimForm] = ClaimForm(
+        what="whether the fit's moment residual moves with its levers some periods back",
+        object="estimate",
+        premises=(("no_dead_time", "a period's lever moves the state over that period alone"),),
+    )
+
+    def claim(self) -> Claim:
+        """The check as one :class:`chc.claim.Claim`. *Experimental.*"""
+        refusals = []
+        if math.isnan(self.p_value):
+            refusals.append("the check read no p-value")
+        elif self.p_value <= REJECTION_LEVEL:
+            refusals.append(
+                f"the residual moves with the levers {self.lag} periods back, "
+                f"p = {self.p_value:.3g}"
+            )
+        return self._claim_form.fill(
+            {"no_dead_time": "tested"},
+            evidence={"no_dead_time": self.p_value},
+            scope={"lags": int(self.coefficient.shape[1]), "transitions": self.transitions},
+            refusals=refusals,
+        )
 
 
 def lag_check(  # noqa: C901, PLR0915

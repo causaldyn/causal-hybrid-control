@@ -28,12 +28,14 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import ClassVar
 
 import numpy as np
 from jax import Array
 from numpy.typing import NDArray
 
 from chc._robust_cov import _clustered_squares
+from chc.claim import Claim, ClaimForm
 from chc.cost import total_cost
 from chc.dynamics import HybridDynamics, _EulerStep
 from chc.dynamics_id import CausalDynamicsFit
@@ -72,6 +74,31 @@ class MisspecificationCost:
     # weighs: neither fit's moment has data there, so neither the cost nor the p-value can see a
     # miss along them, and a pass says nothing about them
     unseen: int
+
+    _claim_form: ClassVar[ClaimForm] = ClaimForm(
+        what="what choosing between two fits of one class costs the plan, to second order",
+        object="estimate",
+        premises=(
+            ("same_rows", "the two fits read one log's rows"),
+            ("second_order", "the fits are near enough for the second-order cost to reach"),
+            ("moved", "the log's actions moved every direction of the channel the regret weighs"),
+        ),
+    )
+
+    def claim(self) -> Claim:
+        """The cost as one :class:`chc.claim.Claim`. *Experimental.*"""
+        return self._claim_form.fill(
+            {
+                "same_rows": "assumed",
+                "second_order": "assumed",
+                "moved": "checked" if self.unseen == 0 else "assumed",
+            },
+            scope={"unseen": self.unseen},
+            errors={
+                "cost_error": ("statistical", self.cost_error),
+                "noise": ("statistical", self.noise),
+            },
+        )
 
 
 def misspecification_cost(

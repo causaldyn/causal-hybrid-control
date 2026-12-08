@@ -36,7 +36,7 @@ import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from importlib import metadata
-from typing import Any, Literal, get_args
+from typing import Any, ClassVar, Literal, get_args
 
 import equinox as eqx
 import jax
@@ -83,6 +83,7 @@ from chc._decision.tube import (
     _step_noise,
 )
 from chc.causal import _polynomial_features
+from chc.claim import REJECTION_LEVEL, Claim, ClaimForm
 from chc.control import LinearConstraint, SolverStatus
 from chc.cost import QuadraticCost, total_cost
 from chc.dynamics import (
@@ -857,6 +858,86 @@ class DecisionCertificate:
     # audited. *Experimental.*
     barrier_drift_error: float | None = None
 
+    _claim_form: ClassVar[ClaimForm] = ClaimForm(
+        what=(
+            "the prefix of the plan that the error tube and the barrier both certify, on a "
+            "channel the graph identifies (trustworthy_steps)"
+        ),
+        object="realisation",
+        premises=(
+            ("identified", "the adjustment set identifies the levers' channel in the graph given"),
+            ("graph", "the graph given is the plant's"),
+            (
+                "persistence",
+                "the channel's residual does not persist within units, so the channel's error "
+                "covers its bias",
+            ),
+            (
+                "rate",
+                "the tube's rate bounds the field's slope in the state wherever the plan goes",
+            ),
+            ("noise", "the plan's one-step error on the log is the plant's noise, Gaussian"),
+            (
+                "radius",
+                "where a barrier was audited, the plant's channel is within the radius of the "
+                "fitted one, and its drift is the fitted one's or within barrier_drift_error of it",
+            ),
+        ),
+        basis=(
+            "proofs/lipschitz_rollout.v",
+            "validation/rk4_rollout.mac",
+            "validation/predictive_tube.mac",
+            "validation/exact_tube.mac",
+            "validation/tube_level.mac",
+            "proofs/barrier_feasibility.v",
+        ),
+    )
+
+    def claim(self) -> Claim:
+        """The certificate as one :class:`chc.claim.Claim`. *Experimental.*"""
+        refusals = []
+        if self.identification == "not_identified":
+            refusals.append("the graph does not identify the levers' channel")
+        if self.certificate_status == "not_evaluated":
+            refusals.append("no error model gave the plan a tube")
+        elif self.certificate_status == "no_tolerance":
+            refusals.append("the tube was read against an infinite tolerance, which bounds nothing")
+        if self.estimability == "not_estimable":
+            refusals.append("the log does not determine the plan's predicted path")
+        persistence = self.noise_persistence_p
+        read = persistence is not None and not math.isnan(persistence)
+        if read and persistence <= REJECTION_LEVEL:
+            refusals.append(f"the channel's residual persists within units, p = {persistence:.3g}")
+        if not refusals and self.trustworthy_steps == 0:
+            refusals.append("no step of the plan is certified")
+        return self._claim_form.fill(
+            {
+                "identified": "checked" if self.identification == "identified" else "assumed",
+                "graph": "assumed",
+                "persistence": "tested" if read else "assumed",
+                "rate": "checked" if self.tube_rate == "global" else "assumed",
+                "noise": "assumed",
+                "radius": "assumed",
+            },
+            evidence={} if persistence is None else {"persistence": persistence},
+            scope={
+                "states": None
+                if self.tube_autoregression is None
+                else len(self.tube_autoregression),
+                "steps": self.trustworthy_steps,
+                "tube_steps": self.certified_horizon,
+                "barrier_steps": self.barrier_certified_steps,
+            },
+            level=_TUBE_COVERAGE,
+            errors={
+                "channel_error": ("statistical", self.channel_error),
+                "tube_noise": ("statistical", self.tube_noise),
+                "regret_bound": ("numerical", self.regret_bound),
+                "barrier_drift_error": ("model", self.barrier_drift_error),
+            },
+            refusals=refusals,
+        )
+
     @property
     def stationarity_status(self) -> DiagnosticStatus | None:
         """How ``stationarity`` reads against its tolerance (:data:`chc.plan.DiagnosticStatus`);
@@ -1028,6 +1109,59 @@ class DitherCheck:
     # weakest
     relevance: tuple[float, ...]
     instrumented: CausalDynamicsFit = field(repr=False, compare=False)
+
+    _claim_form: ClassVar[ClaimForm] = ClaimForm(
+        what=(
+            "how far the channel the plan was made on is from the one the logged draw "
+            "instruments, priced in the plan's regret"
+        ),
+        object="estimate",
+        premises=(
+            (
+                "graph_and_class",
+                "the graph and the model's class are right, so the two fits estimate one channel",
+            ),
+            (
+                "draw",
+                "the logged draw moves the levers apart from anything the plant reads, and no "
+                "confounder reaches it",
+            ),
+            ("moved", "the log's actions moved every direction of the channel the regret weighs"),
+        ),
+        basis=(
+            "validation/confounded_log_equivalence.mac",
+            "validation/dither_hausman.mac",
+            "validation/dither_persistence.mac",
+        ),
+    )
+
+    def claim(self) -> Claim:
+        """The check as one :class:`chc.claim.Claim`. *Experimental.*"""
+        contrast = self.contrast
+        if contrast is None:
+            return self._claim_form.fill(
+                {"graph_and_class": "assumed", "draw": "assumed", "moved": "assumed"},
+                refusals=["void: the two fits draw the channel from one variation"],
+            )
+        refusals = []
+        if math.isnan(contrast.p_value):
+            refusals.append("the contrast read no p-value")
+        elif contrast.p_value <= REJECTION_LEVEL:
+            refusals.append(f"the contrast rejects the plan's channel, p = {contrast.p_value:.3g}")
+        return self._claim_form.fill(
+            {
+                "graph_and_class": "tested",
+                "draw": "assumed",
+                "moved": "checked" if contrast.unseen == 0 else "assumed",
+            },
+            evidence={"graph_and_class": contrast.p_value},
+            scope={"unseen": contrast.unseen},
+            errors={
+                "cost": ("model", contrast.cost),
+                "cost_error": ("statistical", contrast.cost_error),
+            },
+            refusals=refusals,
+        )
 
 
 @dataclass(frozen=True)

@@ -7,6 +7,25 @@ experimental may change in any minor release (`docs/api/index.md`).
 
 ## [Unreleased]
 
+### Added
+
+- **`chc.claim`** (experimental), one reading of every certificate a decision rests on: what it
+  bounds, on what object, over what scope, under which premises, and with which errors. A
+  `Premise` is `checked` where the library verified it on the data, `tested` where a test of it
+  was run, its p-value beside it, and `assumed` where nothing here checks it. A `Claim`'s
+  `decision_use` is derived and never set: `refused` where a refusal stands (a certificate not
+  evaluated or not finite, a check that failed, a test that rejected at 0.05), else
+  `conditional`, with `unchecked` naming the premises not checked, else
+  `certified_within_scope`. `Claim.to_json()` and `Claim.from_json()` give a strict JSON form,
+  a number that is not finite written `"inf"`, `"-inf"` or `"nan"`. A `claim()` method
+  (experimental) reads it off the stored fields of `DecisionCertificate`, `DitherCheck`,
+  `SafetyCertificate`, `CausalPlan`, `PlanRegretBound`, `EvaluationCertificate`,
+  `PlanEvaluation`, `LoggerCheck`, `DeploymentGate`, `SplitConformal`, `HorizonConformal`,
+  `OmittedConfounderBound`, `MisspecificationCost`, `ExitProbability`, `LagCheck` and `LiftFit`.
+  Each of the nine planted wrong certificates of `tests/mutants/chc_mutants.py` moves its
+  object's claim. No stored field, record field, `SCHEMA_VERSION` or number moves: a decision
+  record does not carry the claim, and a replay reads it again (ADR 0175).
+
 ## [1.7.0] — 2026-12-05
 
 A default changes, as 1.6.0 announced, so a minor release. `GateConfig.rollback_restart` is 250
