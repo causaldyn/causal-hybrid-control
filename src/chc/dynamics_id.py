@@ -742,10 +742,11 @@ def _held_pushes(columns: Array, degree: int, knots: int | None, powers: bool = 
 
 def _first_stage(
     states: Array, shifter: Array, degree: int, knots: int | None, powers: bool = True
-) -> Array:
-    """The instrument's first stage, ``(N, q)``, the bias first: the nuisances' own sieve in the
-    states, and the monomials of the polynomial of ``degree`` in the standardised states and
-    ``shifter`` that read the shifter; with ``knots`` None, that polynomial whole.
+) -> tuple[Array, Array]:
+    """The instrument's first stage as its two parts, ``(N, q1)`` and ``(N, q2)``: the states'
+    own, the bias first, and the monomials of the polynomial of ``degree`` in the standardised
+    states and ``shifter`` that read the shifter. The states' part is the nuisances' own sieve in
+    the states; with ``knots`` None, the polynomial's other monomials.
 
     The state's part is in the nuisances' basis, so a shifter that moves nothing pushes the
     actions only along directions the nuisances take out, and the moment has no rank from it. Read
@@ -755,16 +756,16 @@ def _first_stage(
     0.055, and an identified channel, set by the functional form alone."""
     joined = _units.standardised(jnp.concatenate([states, shifter], axis=1))
     polynomial = _polynomial_features(joined, degree)
-    if knots is None:
-        return polynomial
     monomials = [
         combo
         for power in range(degree + 1)
         for combo in combinations_with_replacement(range(joined.shape[1]), power)
     ]
     reads = np.asarray([any(index >= states.shape[1] for index in combo) for combo in monomials])
+    if knots is None:
+        return polynomial[:, np.logical_not(reads)], polynomial[:, reads]
     own = jnp.asarray(_sieve_columns(states, degree, knots, powers), dtype=states.dtype)
-    return jnp.concatenate([own, polynomial[:, reads]], axis=1)
+    return own, polynomial[:, reads]
 
 
 def _knot_count(knots: int | Literal["auto"], rows: int) -> int:
@@ -1177,7 +1178,7 @@ def _instrument_relevance(
     free: Array | None,
     weights: Array | None,
     sieve: Array | None = None,
-    first: Array | None = None,
+    first: tuple[Array, Array] | None = None,
 ) -> Array:
     """How far the instrument ``shifter`` moves each direction of the channel: ``(p,)``, along
     ``free``'s ``p`` columns, or every coefficient where it is None. They are the canonical
@@ -1187,12 +1188,18 @@ def _instrument_relevance(
     whitened, so the count of those above 0 is its rank.
 
     The push is the actions' least-squares fit on the first stage's features of the state and the
-    instrument, ``first`` (:func:`_first_stage`; the polynomial of the two where None), without
-    the ridge. A push of at most ``chc._units.ROUNDING`` eps of the raw
-    actions' size along a direction is none, and so is a correlation of at most
-    ``chc._units.ROUNDING`` eps: both read 0. Scaled to the raw actions, on features standardised
-    as the nuisance's are, and whitened, the reading is the same in any units of the instrument,
-    the actions and the state."""
+    instrument, ``first`` (:func:`_first_stage`'s two parts; the polynomial of the two where None),
+    without the ridge. Its states' part lies in the nuisance's span, which takes it out, so the
+    push is read as the fit on the instrument's columns less their fit on the states' part: the
+    same push but for rounding, and an instrument of zeros pushes exactly nothing. Read as the fit
+    on both parts, the push of zeros was the rounding of two fits of one span in two bases, the
+    spline's raw truncated powers and the nuisance's orthonormal basis: on 5 of 300 logs of 500
+    rows it was 1.7e-14 to 3.8e-14 of the actions' size, above the cut of 1.4e-14, and whitened
+    it read correlations of 0.01 to 0.11 and a full rank. A push of at most
+    ``chc._units.ROUNDING`` eps of the raw actions' size along a direction is none, and so is a
+    correlation of at most ``chc._units.ROUNDING`` eps: both read 0. Scaled to the raw actions,
+    on features standardised as the nuisance's are, and whitened, the reading is the same in any
+    units of the instrument, the actions and the state."""
     raw = _channel_design(actions, states, channel_degree)
     along = jnp.diag(1.0 / _units.norms(raw)) if free is None else free
     correlations = jnp.zeros(along.shape[1], dtype=raw.dtype)
@@ -1204,8 +1211,7 @@ def _instrument_relevance(
         if sieve is None
         else sieve
     )
-    if first is None:
-        first = _first_stage(states, shifter, nuisance_degree, None)
+    own, reads = _first_stage(states, shifter, nuisance_degree, None) if first is None else first
     root = jnp.ones(raw.shape[0], dtype=raw.dtype) if weights is None else jnp.sqrt(weights)
 
     def span(columns: Array) -> Array:
@@ -1214,7 +1220,8 @@ def _instrument_relevance(
         out, singular, _ = jnp.linalg.svd(design, full_matrices=False)
         return out[:, singular > rounding]
 
-    pushed, moved = span(first @ jnp.linalg.lstsq(first, actions)[0]), span(actions)
+    beyond = reads - own @ jnp.linalg.lstsq(own, reads)[0]
+    pushed, moved = span(beyond @ jnp.linalg.lstsq(beyond, actions)[0]), span(actions)
     if pushed.shape[1] and moved.shape[1]:
         found = jnp.linalg.svd(pushed.T @ moved, compute_uv=False)
         correlations = correlations.at[: found.size].set(found)
@@ -2095,7 +2102,7 @@ def _fit_causal_residual(  # noqa: C901, PLR0912, PLR0915
         design_w = (
             _polynomial_features(jnp.concatenate([x, w], axis=1), nuisance_degree)
             if knot_count is None
-            else _first_stage(x, w, nuisance_degree, knot_count, powers)
+            else jnp.concatenate(_first_stage(x, w, nuisance_degree, knot_count, powers), axis=1)
         )
         projected = design_w @ _solve_ridge(design_w, u, ridge)
         instrument_action = _units.centred(projected).deviations
