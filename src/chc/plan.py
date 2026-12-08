@@ -257,12 +257,23 @@ class CausalPlan:
         ),
         object="realisation",
         premises=(
-            ("field_error", "the field's error along the plan is within model_error"),
+            (
+                "field_error",
+                "the plant's field is within model_error of the model's along the plan, at the "
+                "plan's own steps by its integrator's map (causal_plan's RK4, prescribe's Euler "
+                "by default)",
+            ),
             (
                 "rate",
-                "the rate bounds the field's slope in the state, or the field is affine in it",
+                "the rate bounds the field's slope in the state, or the field is affine in it and "
+                "its state matrix is the rate",
             ),
-            ("noise", "the plant's noise, where given, is Gaussian and AR(1) from step to step"),
+            (
+                "noise",
+                "where noise is given, the plant's next state is off the plan's step by a "
+                "Gaussian noise of that covariance, AR(1) from step to step, which the tube holds "
+                "with probability 0.95 at each step",
+            ),
         ),
         basis=(
             "proofs/lipschitz_rollout.v",
@@ -270,6 +281,8 @@ class CausalPlan:
             "validation/predictive_tube.mac",
             "validation/exact_tube.mac",
             "validation/tube_level.mac",
+            "tests/test_predictive_tube.py",
+            "tests/test_exact_tube.py",
         ),
     )
 
@@ -3525,17 +3538,42 @@ class SafetyCertificate:
         what=(
             "the leading steps at which the barrier condition holds under the identification "
             "radius, with the path and the deviation a plant in the radius can reach inside the "
-            "safe set"
+            "safe set; and gamma_star, the largest sensitivity level at which every step still "
+            "has an admissible action that meets the condition"
         ),
         object="mean_path",
         premises=(
             ("control_affine", "the model is affine in the action at the actions the audit reads"),
-            ("radius", "the plant's channel is within the radius of the model's"),
-            ("drift", "the plant's drift is the model's, or within drift_error of it"),
-            ("room", "the room the deviation leaves is read exactly or under a bound on h's bend"),
-            ("between_steps", "the condition holds between the steps it is read at"),
+            (
+                "radius",
+                "the plant's channel is within the radius of the model's: under certify_safety "
+                "by default a relative margin, the factor (Gamma - 1)/(Gamma + 1) on a share of "
+                "the fitted channel, so even gamma_star = inf speaks only for effects within that "
+                "share of the estimate; with sensitivity=, and under prescribe by default, an "
+                "absolute radius under a sensitivity model of the channel, read at each step's "
+                "state, for an Euler fit by adjustment. The deviation is exact for a model "
+                "affine in the state whose channel error does not move with the state, and first "
+                "order elsewhere",
+            ),
+            (
+                "drift",
+                "the plant's drift is the model's, or within drift_error of it; without "
+                "drift_error the deviation covers the channel's error alone",
+            ),
+            (
+                "room",
+                "the room the deviation leaves is read exactly for an affine or quadratic h, or "
+                "under the bound curvature= puts on h's bend, and to first order elsewhere "
+                "(room_model)",
+            ),
+            (
+                "between_steps",
+                "the condition holds between the steps it is read at: the audit is a filter at "
+                "the steps, not a proof that the safe set is invariant, and chc.reachability "
+                "reads what the pointwise check misses",
+            ),
         ),
-        basis=("proofs/barrier_feasibility.v",),
+        basis=("proofs/barrier_feasibility.v", "proofs/mathcomp/barrier_feasibility_lift.v"),
     )
 
     def claim(self) -> Claim:
@@ -4511,7 +4549,8 @@ class PlanRegretBound:
     ``[lo - U, hi - U]`` is the unconstrained one minus a perfect square
     (``validation/constrained_plan_regret.mac`` STEP 3a): never larger, exactly zero at a lever the
     gradient pins, and still finite as ``mu -> 0``, where it degrades to :attr:`frank_wolfe_gap`
-    rather than to infinity.
+    rather than to infinity. Rocq ``proofs/constrained_plan_regret.v`` proves that the modulus
+    turns the gain into a bound on the regret, and that the box only tightens it.
 
     The moves are measured lever by lever, each in its own scale (STEP 8 of the same file): the
     modulus is the curvature in the norm ``|D^-1 d|``, ``D`` one scale per lever that moves with
@@ -4543,12 +4582,20 @@ class PlanRegretBound:
     status: RegretStatus
 
     _claim_form: ClassVar[ClaimForm] = ClaimForm(
-        what="how far the plan's objective is above the best plan its box allows",
+        what=(
+            "how far the plan's objective on the planning model, not the plant, is above the "
+            "best plan its box allows"
+        ),
         object="mean_path",
         premises=(
-            ("curvature", "the modulus bounds the objective's curvature over the whole box"),
+            (
+                "curvature",
+                "the modulus bounds the objective's curvature over the whole box: supplied, or "
+                "read off an objective the model makes quadratic (certified); sampled at the plan "
+                "and a few points it is a diagnostic, and negative it is refused",
+            ),
         ),
-        basis=("validation/constrained_plan_regret.mac",),
+        basis=("proofs/constrained_plan_regret.v", "validation/constrained_plan_regret.mac"),
     )
 
     def claim(self) -> Claim:

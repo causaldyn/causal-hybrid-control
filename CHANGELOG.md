@@ -25,6 +25,31 @@ experimental may change in any minor release (`docs/api/index.md`).
   Each of the nine planted wrong certificates of `tests/mutants/chc_mutants.py` moves its
   object's claim. No stored field, record field, `SCHEMA_VERSION` or number moves: a decision
   record does not carry the claim, and a replay reads it again (ADR 0175).
+- **`Prescription.report()` prints the claims.** A "Claims" section, before the provenance, gives
+  one line for each certificate the prescription carries: the decision's, the plan's error tube, the
+  barrier audit a plan held under its constraints keeps, the logger check and the dither check,
+  where each is present. A line says the claim's `decision_use`, why where it is refused, and the
+  premises not checked, a tested one with its p-value. `explain()` keeps its meaning. No number
+  moves.
+
+### Documentation
+
+- **The Scopes table of "Certificates" is written from the claims.** Each row is one of the 16
+  classes with a `claim()` read, from its `ClaimForm`: what it bounds, on what object, each premise
+  with what it says, and the files the argument rests on. `scripts/claims_table.py` writes it, and
+  a test fails when it is stale. The forms gain what the hand-written rows said and they lacked:
+  `gamma_star` in `SafetyCertificate`'s, the integrator's map and the 0.95 noise level in
+  `CausalPlan`'s, the canonical adjustment set and the first-order field error in
+  `DecisionCertificate`'s (a premise `field_error`, assumed), the closed loops `ExitProbability`
+  reads, and the arguments the gate, split conformal and the evaluation rest on. A basis also names
+  the fuzzer and the tests that measure a coverage, and `PlanRegretBound`'s names
+  `proofs/constrained_plan_regret.v`, which its docstring now cites. The LQ regret, the
+  interference regret and the delay margin, which have no claim, keep their rows as a list under
+  the table.
+- **Every certificate has a claim or a reason.** A test reads the syntax tree of the stable and
+  evolving modules: each public `*Certificate` class and `*_certificate` function has a `claim()`
+  read, through the class it returns for a function, or an entry with its reason in
+  `UNREGISTERED` (`tests/test_claim_registry.py`), 24 of them and one for the research tier.
 
 ## [1.7.0] — 2026-12-05
 

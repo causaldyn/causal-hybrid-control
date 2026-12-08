@@ -105,7 +105,7 @@ FORMAL_LINKS = {
         "tests": ("test_planned_cost_bias_is_the_expansion_of_the_replanned_gap",),
     },
     "chc.plan.PlanRegretBound": {
-        "cites": ("constrained_plan_regret.mac",),
+        "cites": ("constrained_plan_regret.mac", "constrained_plan_regret.v"),
         "via": "plan_regret_bound",
         "tests": (
             "test_plan_regret_bound_orders_its_three_numbers",

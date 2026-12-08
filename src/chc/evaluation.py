@@ -355,8 +355,8 @@ class EvaluationCertificate:
 
     _claim_form: ClassVar[ClaimForm] = ClaimForm(
         what=(
-            "whether logs of this size can evaluate the plan: every weight's variance finite, and "
-            "enough effective samples, before any cost is read"
+            "whether logs of this size can evaluate the plan: every weight's variance finite, read "
+            "in closed form, and enough effective samples, before any cost is read"
         ),
         object="population",
         premises=(

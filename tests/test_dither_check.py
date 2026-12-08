@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 
 import numpy as np
 import pytest
@@ -86,6 +87,30 @@ def test_dither_moves_nothing_the_plan_reads(pair) -> None:
         )
     lines = [line for line in checked.report().splitlines() if "dither check" not in line]
     assert lines == plain.report().splitlines()
+
+
+def test_the_report_reads_each_carried_certificate_as_its_claim(pair) -> None:
+    """The report's claims section has a line for each certificate the prescription carries, in
+    order, with its claim's use: the dither check whose contrast rejects the plan's channel reads
+    refused there, and gives the reason."""
+    checked = pair[1]
+    plan = checked.plan
+    carried = [
+        checked.certificate,
+        plan,
+        None if plan is None else plan.safety,
+        checked.logger_check,
+        checked.dither_check,
+    ]
+    carried = [item for item in carried if item is not None]
+    report = checked.report()
+    section = report[report.index("## Claims") : report.index("## Provenance")]
+    lines = [line for line in section.splitlines() if line.startswith("- ")]
+    named = re.findall(r"^- [\w' ]+ \(`(\w+)`\)", section, re.MULTILINE)
+    assert named == [type(item).__name__ for item in carried]
+    for line, item in zip(lines, carried, strict=True):
+        assert f"**{item.claim().decision_use}" in line
+    assert "**refused (the contrast rejects the plan's channel, p = " in lines[-1]
 
 
 def test_a_planted_confounder_is_rejected(pair, caplog) -> None:

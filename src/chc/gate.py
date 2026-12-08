@@ -2316,7 +2316,8 @@ class DeploymentGate:
 
     _claim_form: ClassVar[ClaimForm] = ClaimForm(
         what=(
-            "the expected share of wrong DEPLOY decisions across zones, at most alpha at every read"
+            "the expected share of wrong DEPLOY decisions across zones, at most alpha at every "
+            "read, by e-BH over each zone's e-process"
         ),
         object="population",
         premises=(

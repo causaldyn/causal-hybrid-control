@@ -24,7 +24,8 @@ graph is right, the noise is Gaussian. A boolean `ok` hides which kind failed.
   value)` has `kind` one of `statistical`, `numerical` and `model`. `Claim` is frozen and holds
   `what`, `object` (`mean_path`, `realisation`, `population` or `estimate`), `scope` (a mapping of
   states, horizon and steps), `premises`, `level` (a probability, or `None` for a deterministic
-  bound), `error_parts`, `data_digest`, `refusals` and `basis` (the proof and validation files).
+  bound), `error_parts`, `data_digest`, `refusals` and `basis` (the proof and validation files,
+  and the fuzzer or the tests that measure what the claim bounds).
   `Claimed` is the Protocol of an object with a `claim()` read.
 - **`decision_use` is derived and never set.** It is `refused` when `refusals` is not empty;
   otherwise `conditional` when a premise is not `checked`, and `Claim.unchecked` names those
@@ -51,10 +52,11 @@ graph is right, the noise is Gaussian. A boolean `ok` hides which kind failed.
   own: a non-finite value is written as the string `"inf"`, `"-inf"` or `"nan"`.
 - **Each class states its claim's fixed half once,** as a class-level `ClaimForm`: what it
   bounds, the object, the premises' names and their meaning, and the basis. `claim()` adds the instance's
-  half: the statuses, the numbers, the scope and the refusals. The Scopes table is generated from
-  the fixed halves (a later change), so it has no hand-written row.
-- **The basis agrees with `FORMAL_LINKS`.** A test checks that the files a claim's `basis` names
-  are the ones the object's `FORMAL_LINKS` entry cites, where it has one.
+  half: the statuses, the numbers, the scope and the refusals. `scripts/claims_table.py` writes
+  the Scopes table of `docs/concepts/certificates.md` from the fixed halves, one row per class,
+  and a test fails when the page is stale, so the table has no hand-written row.
+- **The basis agrees with `FORMAL_LINKS`.** A test checks that the proof and validation files a
+  claim's `basis` names are the ones the object's `FORMAL_LINKS` entry cites, where it has one.
 
 ## Consequences
 
@@ -62,9 +64,18 @@ graph is right, the noise is Gaussian. A boolean `ok` hides which kind failed.
   objects.
 - A planted wrong certificate changes a premise status, an error part or `decision_use` in its
   object's claim. A test plants each of the nine and checks this.
-- A completeness test reads the syntax tree: every public `*Certificate` class and
-  `*_certificate` function of a stable or evolving module has a claim, or is listed in an
-  `UNREGISTERED` literal with a reason. The research tier is one listed entry.
+- A completeness test (`tests/test_claim_registry.py`) reads the syntax tree: every public
+  `*Certificate` class and `*_certificate` function of a stable or evolving module has a claim, or
+  is listed in an `UNREGISTERED` literal with a reason. A function is covered by the class its
+  return annotation names, claimed or listed. The research tier is one listed entry; 24 entries
+  name the others, each a check of a derivation or of the code, a curve or a float, which no
+  decision path reads.
+- The Scopes table has one row per claimed class. The certificates its hand-written rows covered
+  that have no claim, the LQ regret, the interference regret and the delay margin, are a
+  hand-written list under it, and a test checks that each item quotes its `UNREGISTERED` reason.
+- `Prescription.report()` gains a "Claims" section: one line for each certificate the
+  prescription carries, with its `decision_use`, its refusals and the premises not checked.
+  `explain()` keeps its meaning.
 
 ## Alternatives
 
