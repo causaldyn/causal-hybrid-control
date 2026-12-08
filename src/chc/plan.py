@@ -150,6 +150,8 @@ _TOLERANCE_DEFAULT = 1.0
 given: one unit of the state, the radius a caller who logs each state in units of the error accepted
 on it passes (ADR 0091)."""
 PriceStatus = Literal["exact", "weakly_active", "degenerate", "inactive"]
+"""How far a :class:`RowPrice`'s ``price`` can be read: ``exact``, ``weakly_active``,
+``degenerate`` or ``inactive``, as :class:`RowPrice` defines each."""
 InnerSolve = Literal["diagonal", "newton", "orthant"]
 """How each augmented-Lagrangian round of a held barrier is solved (:func:`causal_plan`'s
 ``inner``): ``diagonal``, the penalised descent in the round's diagonal Gauss-Newton metric;

@@ -134,6 +134,12 @@ FORMAL_LINKS = {
     },
     "chc.dynamics_id.closed_loop_gain_attribution": {
         "cites": ("closed_loop_attribution.v",),
+        "lemmas": (
+            "interaction_identified",
+            "interaction_from_gain",
+            "drift_not_identified",
+            "guess_is_a_constraint_not_an_identity",
+        ),
         "tests": (
             "test_tracked_log_identifies_the_interaction_as_minus_gain_times_curvature",
             "test_tracked_log_leaves_the_drift_free_along_the_rocq_family",
