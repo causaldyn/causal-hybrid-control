@@ -35,9 +35,19 @@ jobs:
         run: uv build --wheel --out-dir dist
       - name: Install the wheel with no lock
         run: |
+          echo "INSTALL_START=$(date +%s)" >> "$GITHUB_ENV"
           uv venv fresh
           uv pip install --python fresh/bin/python dist/*.whl
           uv pip list --python fresh/bin/python
+      - name: The README's quickstart, as a new user copies it
+        # the block runs unchanged and must give what its comments state, and its record must
+        # replay; install plus this first prescription has a budget of 10 minutes, and the seconds
+        # go to the log only
+        run: |
+          fresh/bin/python -I scripts/readme_quickstart.py
+          elapsed=$(( $(date +%s) - INSTALL_START ))
+          echo "install and first prescription: ${elapsed} s"
+          test "$elapsed" -le 600
       - name: Quickstart
         # -I: the script imports the installed wheel, not the checkout's sources
         run: fresh/bin/python -I docs/quickstart.py
