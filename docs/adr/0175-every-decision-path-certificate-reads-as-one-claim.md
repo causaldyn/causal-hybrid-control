@@ -32,16 +32,25 @@ graph is right, the noise is Gaussian. A boolean `ok` hides which kind failed.
   hides which premise was not checked.
 - **`claim()` reads stored fields only.** It is an experimental method on 16 objects:
   `DecisionCertificate`, `DitherCheck`, `SafetyCertificate`, `CausalPlan`, `PlanRegretBound`,
-  `EvaluationCertificate`, `PlanEvaluation`, `LoggerCheck`, `Verdict`, `SplitConformal`,
+  `EvaluationCertificate`, `PlanEvaluation`, `LoggerCheck`, `DeploymentGate`, `SplitConformal`,
   `HorizonConformal`, `OmittedConfounderBound`, `MisspecificationCost` and `ExitProbability`, the
-  14 the plan named, and `LagCheck` and `LiftFit`. The last two are there because two of the
-  nine planted wrong certificates (`tests/mutants/chc_mutants.py`) move their numbers, and each
-  planted wrong certificate must change the claim of its object.
+  14 the plan named, and `LagCheck` and `LiftFit`. The plan named the gate's `Verdict`, which is
+  a `Literal` type and cannot carry a method; `DeploymentGate` holds the `GateConfig` whose
+  `alpha` the gate's claim bounds. `LagCheck` and `LiftFit` are there because two of the nine
+  planted wrong certificates (`tests/mutants/chc_mutants.py`) move their numbers, and each planted
+  wrong certificate must change the claim of its object.
+- **A test that rejects refuses the claim.** A premise read by a test keeps status `tested` and
+  carries its p-value as evidence. At or below `REJECTION_LEVEL`, 0.05, the claim also gains a
+  refusal. So does a check that failed, a certificate not evaluated and a value that is not
+  finite. This is stricter than two of the objects themselves: `DecisionCertificate` only warns
+  on a rejected `noise_persistence_p` and still counts its steps, and an evaluation with
+  `ci_reliable` false still reports its interval. The claim says what may drive a decision, and
+  neither may.
 - **The claim is a read, not part of the record.** `Prescription.to_json()` does not carry it, and
   `SCHEMA_VERSION` stays. `Claim.to_json()` and `Claim.from_json()` give a strict JSON form of their
   own: a non-finite value is written as the string `"inf"`, `"-inf"` or `"nan"`.
-- **Each class states its claim's fixed half once.** What it bounds, the object, the premises'
-  names and their meaning, and the basis are class-level text. `claim()` adds the instance's
+- **Each class states its claim's fixed half once,** as a class-level `ClaimForm`: what it
+  bounds, the object, the premises' names and their meaning, and the basis. `claim()` adds the instance's
   half: the statuses, the numbers, the scope and the refusals. The Scopes table is generated from
   the fixed halves (a later change), so it has no hand-written row.
 - **The basis agrees with `FORMAL_LINKS`.** A test checks that the files a claim's `basis` names
