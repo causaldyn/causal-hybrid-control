@@ -7,6 +7,13 @@ experimental may change in any minor release (`docs/api/index.md`).
 
 ## [Unreleased]
 
+### Documentation
+
+- **Every stable name on one page.** "The stable names" lists the 158 names of the stable tier by
+  module, each with the first sentence of its docstring and a link to its entry in the API
+  reference. `scripts/stable_names_page.py` writes it from the modules' `__all__`, and a test fails
+  when the page is stale or misses a name. `chc.plan.PriceStatus` gains the docstring it lacked.
+
 ## [1.7.0] — 2026-12-05
 
 A default changes, as 1.6.0 announced, so a minor release. `GateConfig.rollback_restart` is 250
