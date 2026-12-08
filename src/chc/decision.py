@@ -1006,6 +1006,19 @@ class DitherCheck:
     covariance over the logs rejected 0.045. The second cost is the price of the check's margin on
     its size.
 
+    A weak draw does not lift the check's size; it drops it far below the level
+    (``validation/dither_check_size.py``). On the plant above at ``c = 0``, ``d = sg = 1``, 100
+    units over 5 transitions, with the draw logged as ``s eta``, the check rejected at 5 % 0.025,
+    0.0205, 0.0005, 0.001, 0.001 and 0.001 of 2,000 logs at ``s`` = 1, 0.3, 0.1, 0.03, 0.01 and
+    0.001 (Monte Carlo standard errors 0.0035, 0.0032, 0.0005 and 0.0007 for the last three). The
+    refusal for a draw without rank admits every ``s > 0``: a relevance is a correlation, and a
+    draw the logger never used reads the sample's own, a median of 0.042 at ``s = 0.001``. A draw
+    of zeros, ``s = 0``, was refused on 1,966 of the 2,000 logs; on the other 34 the spline
+    nuisance's first stage read it as relevant, and none was rejected. On the same logs the
+    Anderson-Rubin test of ``ivmodels`` 0.10.0, the draw its instrument and the state exogenous,
+    rejected the channel the logs' least squares adjust for on 0.0045 of them at ``s = 1`` and on
+    0.0365 to 0.0415 at each weaker ``s``, and the true channel on 0.0395 to 0.040 at every ``s``.
+
     ``"void"``: the logger read nothing but the states and its draw, and the plan's fit conditions
     on the states alone: the levers are, to rounding, the nuisances' polynomial of the states plus
     a linear map of the draw. The two fits then draw the channel from one variation, the draw's,

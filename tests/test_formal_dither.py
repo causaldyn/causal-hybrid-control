@@ -16,6 +16,7 @@ FORMAL_LINKS = {
     "chc.decision.DitherCheck": {
         "cites": (
             "confounded_log_equivalence.mac",
+            "dither_check_size.py",
             "dither_hausman.mac",
             "dither_persistence.mac",
         ),
