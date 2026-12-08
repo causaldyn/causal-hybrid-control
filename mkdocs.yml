@@ -68,6 +68,7 @@ nav:
   - The skill, step by step: skill.md
   - The decision lifecycle: lifecycle.md
   - What's inside: modules.md
+  - The stable names: stable-names.md
   - Concepts:
       - Identification: concepts/identification.md
       - Pessimism: concepts/pessimism.md

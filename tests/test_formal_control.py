@@ -68,6 +68,17 @@ FORMAL_LINKS = {
     },
     "chc.barrier": {
         "cites": ("barrier_feasibility.mac", "barrier_feasibility.v", "exit_probability.mac"),
+        "lemmas": (
+            "margin_upper_bound",
+            "margin_attained",
+            "zero_action_optimal_when_unidentified",
+            "margin_loss_saturates",
+            "certified_below_threshold",
+            "violated_above_threshold",
+            "no_certificate_when_deficit_exceeds_authority",
+            "msm_radius_at_gamma_star",
+            "gamma_star_above_one",
+        ),
         "tests": (
             "test_exit_probability.py::test_the_bound_holds_the_exact_exit_probability_of_a_scalar_loop",
             "test_barrier_margin_is_the_best_guaranteed_derivative",
@@ -106,6 +117,14 @@ FORMAL_LINKS = {
     },
     "chc.plan.PlanRegretBound": {
         "cites": ("constrained_plan_regret.mac", "constrained_plan_regret.v"),
+        "lemmas": (
+            "strong_convexity_turns_a_gain_bound_into_a_regret_bound",
+            "the_box_only_tightens_the_bound",
+            "the_box_separates_into_per_lever_terms",
+            "a_separable_bound_is_a_regret_bound",
+            "the_frank_wolfe_gap_bounds_the_gain",
+            "the_constrained_gap_vanishes_at_a_clipped_optimum",
+        ),
         "via": "plan_regret_bound",
         "tests": (
             "test_plan_regret_bound_orders_its_three_numbers",
@@ -124,6 +143,16 @@ FORMAL_LINKS = {
             "constrained_plan_regret.mac",
             "constrained_plan_regret.v",
             "regret_bound_rows.mac",
+        ),
+        "lemmas": (
+            "strong_convexity_turns_a_gain_bound_into_a_regret_bound",
+            "a_bound_at_the_smaller_modulus_still_holds",
+            "the_box_only_tightens_the_bound",
+            "the_frank_wolfe_gap_bounds_the_gain",
+            "a_gain_bound_over_the_box_is_nonnegative",
+            "the_box_separates_into_per_lever_terms",
+            "the_constrained_gap_vanishes_at_a_clipped_optimum",
+            "the_unconstrained_bound_charges_regret_at_that_optimum",
         ),
         "tests": (
             "test_plan_regret_bound_holds_against_the_box_optimum",

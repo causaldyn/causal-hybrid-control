@@ -13,7 +13,12 @@ for f in "$src"/*.v; do
   probe="$work/$(basename "$f")"
   cp "$f" "$probe"
   for n in $names; do echo "Print Assumptions $n." >> "$probe"; done
-  timeout 900 rocq top -batch -load-vernac-source "$probe" >> "$work/all.out" 2>&1 || true
+  # A file that stops loading prints no Assumptions for the lemmas after the stop, so it fails here
+  # rather than shrinking the count.
+  if ! timeout 900 rocq top -batch -load-vernac-source "$probe" > "$probe.out" 2>&1; then
+    echo "$(basename "$f") did not load:"; tail -20 "$probe.out" | sed 's/^/       /'; exit 1
+  fi
+  cat "$probe.out" >> "$work/all.out"
 done
 # Axiom names are the lines that start a fresh declaration inside a Print Assumptions block.
 stray=$(grep -oE '^[A-Za-z][A-Za-z0-9_.]*[[:space:]]*:' "$work/all.out" | sed 's/[[:space:]]*:$//' \

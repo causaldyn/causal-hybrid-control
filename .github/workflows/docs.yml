@@ -39,6 +39,15 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       - name: Sync dependencies
         run: uv sync --group docs --group notebooks
+      # Notebook 07 downloads the Dehejia-Wahba files from users.nber.org into notebooks/data/ on
+      # first use. Kept here, a build needs that host only once, not on every run: it answered 503
+      # for hours on 2026-12-08 and failed every docs build meanwhile. The files never change, so
+      # the key is fixed.
+      - name: Cache the Dehejia-Wahba data
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: notebooks/data
+          key: dehejia-wahba-v1
       - name: Execute the notebooks and scripts, then build the site
         run: ./docs/build.sh
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0

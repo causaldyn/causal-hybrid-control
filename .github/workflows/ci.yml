@@ -213,13 +213,15 @@ jobs:
   # The rest of validation/ that finishes in seconds. The SMT files state their verdicts, and z3's
   # must match them; the PARI/GP and Octave files must complete, as the derivations must. The
   # runner's apt z3 is 4.8.12 on Ubuntu 24.04 and 4.13.3 on 26.04, and both return the stated
-  # verdicts on both files.
+  # verdicts on both files. uv runs the NumPy files on NumPy alone, without the project.
   crosschecks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Install z3, PARI/GP and Octave
         run: sudo apt-get update && sudo apt-get install -y z3 pari-gp octave
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       - name: Run every cross-check
         run: ./validation/run_crosschecks.sh
 
@@ -237,5 +239,14 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       - name: Sync dependencies
         run: uv sync --group docs --group notebooks
+      # Notebook 07 downloads the Dehejia-Wahba files from users.nber.org into notebooks/data/ on
+      # first use. Kept here, a build needs that host only once, not on every run: it answered 503
+      # for hours on 2026-12-08 and failed every docs build meanwhile. The files never change, so
+      # the key is fixed.
+      - name: Cache the Dehejia-Wahba data
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: notebooks/data
+          key: dehejia-wahba-v1
       - name: Execute the notebooks and scripts, then build the site
         run: ./docs/build.sh

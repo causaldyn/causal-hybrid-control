@@ -21,9 +21,11 @@ from __future__ import annotations
 
 import ast
 import importlib
+import importlib.util
 import inspect
 import re
 from pathlib import Path
+from types import ModuleType
 
 import chc
 
@@ -357,3 +359,32 @@ def test_the_readme_states_the_stable_tier_s_size_as_the_library_has_it() -> Non
     stated = re.search(r"(\d+) of the (\d+) names .+? in (\d+) modules", first, re.DOTALL)
     assert stated is not None, "the README's first screen does not state the stable tier's size"
     assert tuple(map(int, stated.groups())) == (stable, every, len(table["stable"]))
+
+
+def _stable_names_page() -> ModuleType:
+    """``scripts/stable_names_page.py``, the script that writes ``docs/stable-names.md``."""
+    spec = importlib.util.spec_from_file_location(
+        "stable_names_page", ROOT / "scripts" / "stable_names_page.py"
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_stable_names_page_lists_each_stable_name_once_and_is_current() -> None:
+    """``docs/stable-names.md`` is what its script writes from the library, and it links each name
+    the stable modules' ``__all__`` lists exactly once."""
+    script = _stable_names_page()
+    page = (ROOT / "docs" / "stable-names.md").read_text()
+    assert page == script.render(LIBRARY, INDEX), "run: uv run python scripts/stable_names_page.py"
+    table = _table()
+    stable = sorted(
+        (_module_name(p), name)
+        for p in sorted(LIBRARY.rglob("*.py"))
+        if _module_name(p) in table["stable"]
+        for name in _exported(p)
+    )
+    linked = sorted(re.findall(r"\]\(api/\w+\.md#chc\.(\w+)\.(\w+)\)", page))
+    assert linked == stable
