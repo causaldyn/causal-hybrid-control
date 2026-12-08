@@ -850,6 +850,10 @@ def _sharp_worst_case(outcomes: np.ndarray, gamma: float) -> float:
         b_eq=[float(n)],
         bounds=[(1.0 / gamma, gamma)] * n,
         method="highs",
+        # HiGHS's default feasibility tolerance, 1e-7, is wider than the box at Gamma = 1 + 3e-8,
+        # where it read the gap 5x too large or the program infeasible. At 1e-10, HiGHS's floor,
+        # a weight's slack moves the mean by under 1e-9 for outcomes this size.
+        options={"primal_feasibility_tolerance": 1e-10, "dual_feasibility_tolerance": 1e-10},
     )
     assert found.status == 0
     return -float(found.fun)
@@ -902,6 +906,8 @@ def test_msm_inflation_is_nonnegative_tight_and_monotone(gap, low, high) -> None
     nominal=st.floats(0.0, 5.0),
     seed=st.integers(0, 2**31 - 1),
 )
+@example(n=2, low=1.0000000298023224, high=2.0, nominal=0.0, seed=0)
+@example(n=4, low=1.0000000298023224, high=2.0, nominal=0.0, seed=0)
 def test_robust_radius_is_the_linear_program_and_grows_with_gamma(
     n, low, high, nominal, seed
 ) -> None:
@@ -1037,15 +1043,16 @@ def test_barrier_safe_action_attains_the_margin(states, levers, share, u_max, se
     radius=st.floats(0.0, 6.0),
     u_max=st.floats(0.01, 5.0),
 )
+@example(channel=1e-323, radius=5e-324, u_max=0.5)
 def test_barrier_margin_loss_saturates_at_the_channel(channel, radius, u_max) -> None:
     """barrier_feasibility.v margin_loss_saturates: a radius d costs the margin U min(d, |g|)."""
     lost = robust_barrier_margin(0.0, channel, 0.0, u_max) - robust_barrier_margin(
         0.0, channel, radius, u_max
     )
-    # both margins are near channel * u_max, so their difference carries that size's rounding
-    assert lost == pytest.approx(
-        u_max * min(radius, channel), rel=1e-12, abs=2 * np.finfo(float).eps * u_max * channel
-    )
+    # both margins are near channel * u_max, so their difference carries that size's rounding;
+    # below the normal range a product rounds to the subnormal spacing instead, one per margin
+    rounding = 2 * np.finfo(float).eps * u_max * channel + 2 * np.finfo(float).smallest_subnormal
+    assert lost == pytest.approx(u_max * min(radius, channel), rel=1e-12, abs=rounding)
 
 
 @settings(max_examples=40, deadline=None)
