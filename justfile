@@ -227,6 +227,8 @@ counts:
     printf '%-22s %s\n' "rocq proofs" "$(ls proofs/*.v | wc -l)"
     printf '%-22s %s\n' "rocq lemmas" "$(grep -ohE '^[[:space:]]*(Lemma|Theorem|Corollary|Proposition)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*' proofs/*.v | wc -l)"
     printf '%-22s %s\n' "maxima derivations" "$(ls validation/*.mac | wc -l)"
+    printf '%-22s %s\n' "linked formal files" "$(uv run python -c 'import sys; sys.path[:0] = ["tests"]; import test_formal_links as t; c = set().union(*t.citations().values()); print(sum(p.rsplit("/")[-1] in c for p in t.formal_files()))')"
+    printf '%-22s %s\n' "unlinked formal files" "$(uv run python -c 'import sys; sys.path[:0] = ["tests"]; import test_formal_links as t; print(len(t.UNLINKED))')"
     printf '%-22s %s\n' "test files" "$(ls tests/*.py | wc -l)"
     printf '%-22s %s\n' "collected tests" "$(uv run pytest --collect-only -q 2>/dev/null | awk '{s+=$2} END {print s}')"
     [ -f "$log" ] && printf '%-22s %s\n' "tabled results" "$(grep -c '^## Result' "$log")" || true

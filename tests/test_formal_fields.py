@@ -225,6 +225,7 @@ FORMAL_LINKS = {
     },
     "chc.residual.ContractiveResidual": {
         "cites": ("contractive_euler.v",),
+        "lemmas": ("euler_factor_nonneg", "euler_factor_lt_one"),
         "tests": (
             "test_contractive_residual_log_norm_and_lipschitz_hold",
             "test_contractive_residual_euler_step_contracts_by_the_factor",
@@ -240,6 +241,7 @@ FORMAL_LINKS = {
     },
     "chc.residual.SpectralResidual": {
         "cites": ("spectral_circulant.mac", "spectral_circulant.v"),
+        "lemmas": ("mode_gain_is_exact", "two_mode_norm_attained", "gain_multiplies"),
         "tests": (
             "test_spectral_residual_norm_is_attained_on_a_fourier_mode",
             "test_spectral_residual_is_translation_equivariant",
@@ -252,10 +254,16 @@ FORMAL_LINKS = {
     },
     "chc.residual._critical_points": {
         "cites": ("convex_port_hamiltonian.v",),
+        "lemmas": ("strong_convexity_gives_a_unique_critical_point",),
         "tests": ("test_convex_energy_has_one_critical_point",),
     },
     "chc.residual.convex_energy_certificate": {
         "cites": ("convex_port_hamiltonian.mac", "convex_port_hamiltonian.v"),
+        "lemmas": (
+            "a_quadratic_floor_bounds_the_sublevel_set",
+            "a_bounded_energy_admits_no_finite_radius",
+            "strong_convexity_gives_a_unique_critical_point",
+        ),
         "tests": (
             "test_port_hamiltonian_energy_rate_is_supply_minus_dissipation",
             "test_convex_energy_is_strongly_convex_above_its_floor",
@@ -267,6 +275,7 @@ FORMAL_LINKS = {
     },
     "chc.residual.damping_injection_certificate": {
         "cites": ("port_hamiltonian_lyapunov.v",),
+        "lemmas": ("skew_energy_neutral", "damping_decrease", "euler_energy_decrease"),
         "tests": (
             "test_damping_injection_rate_adds_the_port_dissipation",
             "test_damping_injection_certificate_rollout_loses_energy",
