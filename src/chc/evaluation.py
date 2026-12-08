@@ -57,12 +57,15 @@ A deterministic plan has no density, so the weights evaluate it smoothed, ``N(K 
 and smoothing moves its average cost by exactly ``tau^2 beta``, ``beta = tr(R + B' P B)`` (over a
 horizon, ``sum_t tr(R + B' P_{t+1} B)``): up for a positive semidefinite cost, either way for one
 that is not, such as a reward written as a cost. The value reported is the deployed plan's: the
-model's ``tau^2 beta_hat`` is subtracted, and because its error ``tau^2 (beta - beta_hat)`` is
-first order in the model's, its size is also added to the interval, times ``model_error``. The
-report names it, and its size as a share of the weighted estimate. A randomised plan -- one that
-carries its dither into deployment -- is evaluated as it is, and nothing is subtracted. The
-smoothing is chosen against the cost by predicted mean squared error; to design a logger, sweep its
-covariance through :func:`certify_evaluation`, which is cheap and reads no data.
+model's ``tau^2 beta_hat`` is subtracted, and because its error ``tau^2 (beta - beta_hat)`` is first
+order in the model's, its size is also added to the interval, times ``model_error``. The report
+names it, and its size as a share of the weighted estimate. A randomised plan -- one that carries
+its dither into deployment -- is evaluated as it is, and nothing is subtracted. The smoothing is the
+kernel relaxation of a deterministic policy (Kallus and Zhou, AISTATS 2018), carried into doubly
+robust estimation over a horizon by Kallus and Uehara (arXiv:2006.03900, 2020), with a Gaussian
+kernel of bandwidth ``tau``; for this class its bias is the exact ``tau^2 beta``, not an order in
+the bandwidth. The smoothing is chosen against the cost by predicted mean squared error; to design a
+logger, sweep its covariance through :func:`certify_evaluation`, which is cheap and reads no data.
 
 Scope: every number here is exact for ``x' = a x + b u + offset + w`` and an affine plan, and no
 more. A fitted CHC plant enters linearised; a receding-horizon LQ controller whose constraints do
