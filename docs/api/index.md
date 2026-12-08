@@ -39,7 +39,7 @@ Four tiers, by what a break costs you:
 |---|---|---|
 | **stable** | `dynamics` `integrate` `cost` `control` `plan` `barrier` `residual` `lqr` `mpc` `train` `adjoint` `decision` `panel` `graph` `dynamics_id` | the plant/control spine and the façade over it. Breaking changes wait for the next major and get a deprecation cycle |
 | **evolving** | the estimator, certificate and domain layers — `causal` `uncertainty` `regret` `irf` `did` `scm` `matching` `marketplace` and their neighbours | may gain keyword arguments in a minor; defaults may change with a changelog entry arguing why |
-| **experimental** | modules that exist to carry one research result — `games` `discovery` — and modules built ahead of the release that verifies them — `experiment` `switchback` on a plant CHC did not write, `zones` in the pre-registered study it is the plant of, `dlm`, `lift` and `allocation` on an external media-mix generator, `misspecification` on the zone plant, `response` in the plans it warm-starts, `geo_world` in the geo models scored on it | may change or be withdrawn in any release. Pin an exact version if you depend on one |
+| **experimental** | modules that exist to carry one research result — `games` `discovery` — and modules built ahead of the release that verifies them — `experiment` `switchback` on a plant CHC did not write, `zones` in the pre-registered study it is the plant of, `dlm`, `lift` and `allocation` on an external media-mix generator, `misspecification` on the zone plant, `response` in the plans it warm-starts, `geo_world` in the geo models scored on it, `claim` in the report that will print the claims | may change or be withdrawn in any release. Pin an exact version if you depend on one |
 | **research** | [`chc.research`](research/index.md): the modules that each carry one research result — `benchmark` `causal_bench` `deep_galerkin` `epidemic` `flagship` `galerkin` `koopman` `lalonde` `meanfield` `mintime` `mmm` `sensitivity` `spine` `stepwise_confounding` `surrogate` `symbolic` `transport` — and the research halves of `regret`, `games` and `residual` | outside the surface 0.20.0 freezes: may change or be withdrawn in any release, and `import chc` imports none of it. Pin an exact version if you depend on one |
 
 ## Stable
@@ -63,10 +63,12 @@ verifies them: on a plant CHC did not write, or, for the marketplace plant `zone
 pre-registered study it is the plant of, for the discount model `dlm`, the lift fit `lift` and the
 budget's split `allocation` on an external media-mix generator, for the gate `misspecification`
 on the zone plant, for the response curves `response` in the plans they warm-start, and for
-the geo world `geo_world` in the geo models scored on it. They may change or be withdrawn in
-any minor release. Pin an exact version if you depend on one.
+the geo world `geo_world` in the geo models scored on it, and for the one reading of every
+certificate a decision rests on, `claim`, in the report that will print it
+([ADR 0175](https://github.com/causaldyn/causal-hybrid-control/blob/main/docs/adr/0175-every-decision-path-certificate-reads-as-one-claim.md)).
+They may change or be withdrawn in any minor release. Pin an exact version if you depend on one.
 
-108 entries in modules of other tiers are experimental on the same terms, for the same
+122 entries in modules of other tiers are experimental on the same terms, for the same
 reason. An entry is a name, `Class.member` for a field or a method, `function(argument=)` for an
 argument, or a value or key in quotes:
 
@@ -77,10 +79,10 @@ argument, or a value or key in quotes:
   `CausalDynamicsFit.instrument_relevance`, `CausalDynamicsFit.instrument_rank`,
   `omitted_confounder_bound`, `OmittedConfounderBound`, `persistence_check`, `PersistenceCheck`,
   `interference_check`, `InterferenceCheck`, `lag_check`, `LagCheck`, `channel_region`,
-  `ChannelRegion`, `RegionForm`;
+  `ChannelRegion`, `RegionForm`, `OmittedConfounderBound.claim`, `LagCheck.claim`;
 - `chc.uncertainty`: `horizon_errors`, `HorizonConformal`, `mixing_penalty`, `gaussian_mixing`,
   `msm_worst_case_mean(covariate_form=)`, `confounding_robust_radius(covariate_form=)`,
-  `negative_control_gamma(covariate_form=)`;
+  `negative_control_gamma(covariate_form=)`, `SplitConformal.claim`, `HorizonConformal.claim`;
 - `chc.decision`: `prescribe(tube_actions=)`, `prescribe(dither=)`, `prescribe(neighbours=)`,
   `prescribe(planned_cost_bias=)`, `prescribe(barrier_drift_error=)`, `prescribe(inner=)`,
   `DecisionCertificate.noise_persistence`, `DecisionCertificate.noise_persistence_p`,
@@ -88,12 +90,14 @@ argument, or a value or key in quotes:
   `DecisionCertificate.planned_cost_bias`, `DecisionCertificate.planned_cost_bias_reason`,
   `DecisionCertificate.barrier_drift_error`, `TubeActions`, `DitherCheck`, `DitherStatus`,
   `PrescribedPolicy`, `Prescription.logger_check`, `Prescription.interference`,
-  `Prescription.dither_check`, `Prescription.from_json`;
+  `Prescription.dither_check`, `Prescription.from_json`, `DecisionCertificate.claim`,
+  `DitherCheck.claim`;
 - `chc.did`: `callaway_santanna_inference`, `EventStudyInference`;
 - `chc.scm`: `synthetic_control_inference`, `SyntheticControlInference`, `blank_period_inference`,
   `BlankPeriodInference`;
 - `chc.independence`: `gcm_test`, `GcmTest`;
-- `chc.evaluation`: `LoggerCheck`, `PlanEvaluation.logger_check`, `PlanEvaluation.to_json`;
+- `chc.evaluation`: `LoggerCheck`, `PlanEvaluation.logger_check`, `PlanEvaluation.to_json`,
+  `EvaluationCertificate.claim`, `PlanEvaluation.claim`, `LoggerCheck.claim`;
 - `chc.matching`: `shadow_price_effect`, `shadow_price_interval`;
 - `chc.marketplace`: `dither_check`, `GradientDitherCheck`, `dither_size`, `DitherSize`,
   `SharedStateMarket(payment="per_driver")`;
@@ -102,14 +106,16 @@ argument, or a value or key in quotes:
   `ChannelMove.keep_or_replan`, `KeepOrReplan`,
   `BlockBatch`, `GateConfig.alpha_futility`, `GateConfig.block_length`, `GateConfig.burn_in`,
   `GateConfig.check_burn_in`, `GateConfig.centred`, `GateConfig.rollback_baseline_share`,
-  `GateConfig.rollback_restart`, `GateConfig.rollback_horizon`;
+  `GateConfig.rollback_restart`, `GateConfig.rollback_horizon`, `DeploymentGate.claim`;
 - `chc.estimators`: `IV2SLS.estimate["instrument_relevance"]`;
 - `chc.regret`: `minimax_regret_move`, `MinimaxRegretMove`, `MoveRule`;
-- `chc.barrier`: `exit_probability`, `ExitProbability`, `QuadraticBarrier`;
+- `chc.barrier`: `exit_probability`, `ExitProbability`, `QuadraticBarrier`,
+  `ExitProbability.claim`;
 - `chc.plan`: `CausalPlan.decision_weight`, `DecisionWeight`, `CausalPlan.relaxed_cost`,
   `CausalPlan.planned_cost_bias`, `PlannedCostBias`, `CostBiasDirection`, `causal_plan(inner=)`,
   `causal_plan(outer=)`, `certify_safety(drift_error=)`, `BarrierConstraint.drift_error`,
-  `SafetyCertificate.drift_error`;
+  `SafetyCertificate.drift_error`, `CausalPlan.claim`, `SafetyCertificate.claim`,
+  `PlanRegretBound.claim`;
 - `chc.mpc`: `RecedingHorizon.inner`, `RecedingHorizon.outer`.
 
 ## Research

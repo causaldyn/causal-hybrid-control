@@ -46,7 +46,7 @@ import logging
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 import equinox as eqx
 import jax
@@ -60,6 +60,7 @@ from scipy.optimize import linprog, lsq_linear, minimize
 from chc.adjoint import control_gradient_adjoint
 from chc.barrier import barrier_gamma_star, identification_radius_threshold
 from chc.causal import _polynomial_features
+from chc.claim import Claim, ClaimForm
 from chc.control import (
     Blocks,
     Bound,
@@ -98,6 +99,7 @@ from chc.support import (
     pessimistic_solve,
 )
 from chc.uncertainty import (
+    _TUBE_COVERAGE,
     _check_tolerance,
     _linear_tube,
     _noise_covariance,
@@ -249,6 +251,54 @@ class CausalPlan:
     # the radius ``certified_horizon`` was read against; None on a plan built by hand
     tolerance: float | None = None
     _problem: _PlanProblem | None = field(default=None, repr=False, compare=False)
+
+    _claim_form: ClassVar[ClaimForm] = ClaimForm(
+        what=(
+            "the gap between the plan's rollout on the model and on the plant, step by step, and "
+            "the prefix that stays inside tolerance"
+        ),
+        object="realisation",
+        premises=(
+            ("field_error", "the field's error along the plan is within model_error"),
+            (
+                "rate",
+                "the rate bounds the field's slope in the state, or the field is affine in it",
+            ),
+            ("noise", "the plant's noise, where given, is Gaussian and AR(1) from step to step"),
+        ),
+        basis=(
+            "proofs/lipschitz_rollout.v",
+            "validation/rk4_rollout.mac",
+            "validation/predictive_tube.mac",
+            "validation/exact_tube.mac",
+            "validation/tube_level.mac",
+        ),
+    )
+
+    def claim(self) -> Claim:
+        """The plan's error tube as one :class:`chc.claim.Claim`. *Experimental.*
+
+        Its level is the tube's per-step probability of holding the noise, and it holds as well
+        where no noise was given and the tube is a bound."""
+        refusals = {
+            "not_evaluated": ["no error model gave the plan a tube"],
+            "no_tolerance": [
+                "the tube was read against an infinite tolerance, which bounds nothing"
+            ],
+            "uncertified": ["the tube leaves the tolerance at the first step"],
+        }.get(self.certificate_status, [])
+        tube = self.uncertainty_tube
+        return self._claim_form.fill(
+            {"field_error": "assumed", "rate": "assumed", "noise": "assumed"},
+            scope={
+                "states": int(self.trajectory.shape[-1]),
+                "horizon": int(self.actions.shape[0]),
+                "steps": self.certified_horizon,
+            },
+            level=_TUBE_COVERAGE,
+            errors={"tube": ("model", None if tube is None else float(jnp.max(tube)))},
+            refusals=refusals,
+        )
 
     @property
     def certificate_status(self) -> CertificateStatus:
@@ -3473,6 +3523,42 @@ class SafetyCertificate:
     # whose drift is not the model's. *Experimental.*
     drift_error: float | None = None
 
+    _claim_form: ClassVar[ClaimForm] = ClaimForm(
+        what=(
+            "the leading steps at which the barrier condition holds under the identification "
+            "radius, with the path and the deviation a plant in the radius can reach inside the "
+            "safe set"
+        ),
+        object="mean_path",
+        premises=(
+            ("control_affine", "the model is affine in the action at the actions the audit reads"),
+            ("radius", "the plant's channel is within the radius of the model's"),
+            ("drift", "the plant's drift is the model's, or within drift_error of it"),
+            ("room", "the room the deviation leaves is read exactly or under a bound on h's bend"),
+            ("between_steps", "the condition holds between the steps it is read at"),
+        ),
+        basis=("proofs/barrier_feasibility.v",),
+    )
+
+    def claim(self) -> Claim:
+        """The audit as one :class:`chc.claim.Claim`. *Experimental.*"""
+        return self._claim_form.fill(
+            {
+                "control_affine": "checked",
+                "radius": "assumed",
+                "drift": "assumed",
+                "room": "checked" if self.room_model in ("affine", "quadratic") else "assumed",
+                "between_steps": "assumed",
+            },
+            scope={"horizon": int(self.planned_certified.shape[0]), "steps": self.certified_steps},
+            errors={
+                "radius": ("model", self.radius),
+                "deviation": ("model", float(jnp.max(self.deviation))),
+                "drift_error": ("model", self.drift_error),
+            },
+            refusals=["no step of the plan is certified"] if self.certified_steps == 0 else [],
+        )
+
 
 def _norm(vectors: Array) -> Array:
     """Row norms whose gradient at a zero row is zero, a subgradient, where ``jnp.linalg.norm``'s is
@@ -4457,6 +4543,30 @@ class PlanRegretBound:
     per_lever: tuple[float, ...]  # the bound split by lever; sums to ``bound``
     pinned_actions: int  # coordinates the gradient holds against a bound: exactly free
     status: RegretStatus
+
+    _claim_form: ClassVar[ClaimForm] = ClaimForm(
+        what="how far the plan's objective is above the best plan its box allows",
+        object="mean_path",
+        premises=(
+            ("curvature", "the modulus bounds the objective's curvature over the whole box"),
+        ),
+        basis=("validation/constrained_plan_regret.mac",),
+    )
+
+    def claim(self) -> Claim:
+        """The bound as one :class:`chc.claim.Claim`. *Experimental.*
+
+        The curvature is checked where it was read off an objective the model makes quadratic,
+        and assumed where the caller supplied it or it was sampled."""
+        read = self.status == "certified" and self.modulus_source == "measured"
+        return self._claim_form.fill(
+            {"curvature": "checked" if read else "assumed"},
+            scope={"levers": len(self.per_lever)},
+            errors={"regret_bound": ("numerical", self.bound)},
+            refusals=["the curvature read is negative or not finite"]
+            if self.status == "refused"
+            else [],
+        )
 
 
 def _objective_modulus(

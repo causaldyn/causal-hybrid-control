@@ -141,6 +141,7 @@ nav:
           - api/uncertainty.md
       - Experimental:
           - api/allocation.md
+          - api/claim.md
           - api/discovery.md
           - api/dlm.md
           - api/experiment.md
