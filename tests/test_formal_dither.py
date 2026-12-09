@@ -5,9 +5,11 @@ confounder, the contrast's null variance and its noncentrality, and the void cas
 ``validation/dither_persistence.mac`` the lean a drift on the states alone reads of a covariate
 that persists, which the instrumented fit's drift holds;
 ``validation/dither_covariance.mac`` derives the matrix geometric mean, its value, the binding
-case at forty digits and the white dither's search bound; ``validation/dynamic_probe_design.mac``
-the dynamic probe's regret, the split of its information and its optimum at forty digits. The
-tests that read them on the float code live beside the code they test.
+case at forty digits and the white dither's search bound; ``validation/dither_unmoved.mac`` its
+least cost on a prior with no information along the directions a log never moved, the Schur
+complement's limit and two optima at forty digits; ``validation/dynamic_probe_design.mac`` the
+dynamic probe's regret, the split of its information and its optimum at forty digits. The tests
+that read them on the float code live beside the code they test.
 """
 
 from __future__ import annotations
@@ -37,6 +39,20 @@ FORMAL_LINKS = {
             "test_dither_covariance.py::test_a_prior_below_the_optimum_is_subtracted",
             "test_dither_covariance.py::test_a_binding_prior_matches_the_forty_digit_solution",
             "test_dither_covariance.py::test_the_diagonal_case_is_water_filling",
+        ),
+    },
+    "chc.experiment.unmoved_dither": {
+        "cites": ("dither_unmoved.mac",),
+        "tests": (
+            "test_unmoved_dither.py::test_two_levers_that_cost_alike_take_the_rational_optimum",
+            "test_unmoved_dither.py::test_a_rank_one_optimum_matches_the_forty_digit_solution",
+            "test_unmoved_dither.py::test_a_singular_prior_the_closed_form_clears",
+            "test_unmoved_dither.py::"
+            "test_a_prior_grown_along_its_range_tends_to_the_schur_closed_form",
+            "test_unmoved_dither.py::"
+            "test_the_design_is_dither_covariance_s_at_its_weight_and_precision",
+            "test_unmoved_dither.py::"
+            "test_a_designed_dither_identifies_the_channel_at_the_predicted_error",
         ),
     },
     "chc.experiment.probe_design": {

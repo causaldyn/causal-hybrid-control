@@ -77,7 +77,7 @@ import logging
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -85,6 +85,9 @@ from scipy import optimize, special
 from scipy.linalg import solve_discrete_lyapunov
 
 from chc.regret import _gain_jacobian, dlqr
+
+if TYPE_CHECKING:
+    from chc.dynamics_id import CausalDynamicsFit
 
 __all__ = [
     "ChannelPrior",
@@ -94,11 +97,13 @@ __all__ = [
     "ExperimentDesign",
     "PinnedZone",
     "ProbeDesign",
+    "UnmovedDither",
     "ZoneDecision",
     "ZoneExperiment",
     "design_experiment",
     "dither_covariance",
     "probe_design",
+    "unmoved_dither",
 ]
 
 _log = logging.getLogger(__name__)
@@ -941,28 +946,7 @@ def dither_covariance(
     _symmetric_root(q, "weight", definite=True)
     _symmetric_root(p0, "precision", definite=False)
     c, q, p0 = (0.5 * (m + m.T) for m in (c, q, p0))
-    c_inverse_root = np.linalg.inv(c_root)
-    # In C's whitened coordinates, V = C^-1/2 Vw C^-1/2, the cost is tr(Vw) and the regret
-    # tr(Qw (Pw + Vw)^-1): the optimum's precision is Qw^1/2.
-    qw = _symmetric(c_root @ q @ c_root)
-    pw = _symmetric(c_root @ p0 @ c_root)
-    mw = _symmetric_root(qw, "weight", definite=True)
-    vw = _symmetric(mw - pw)
-    values = np.linalg.eigvalsh(vw)
-    scale = float(np.max(np.abs(np.linalg.eigvalsh(mw))))
-    if values[0] >= -_DITHER_PSD * scale:
-        method: DitherMethod = "closed_form"
-        vw = _psd(vw)
-        gap = 0.0
-    else:
-        method = "numeric"
-        vw, gap = _dither_numeric(qw, pw, vw, scale)
-    covariance = _symmetric(c_inverse_root @ vw @ c_inverse_root)
-    value = (
-        2.0 * float(np.trace(mw)) - float(np.sum(c * p0))
-        if method == "closed_form"
-        else _dither_value(covariance, c, q, p0)
-    )
+    covariance, method, gap, value = _dither_optimum(c, q, p0, c_root)
     diagonal = _diagonal_dither(c, q, p0)
     white = _white_dither(c, q, p0)
     design = DitherDesign(
@@ -988,6 +972,36 @@ def dither_covariance(
         },
     )
     return design
+
+
+def _dither_optimum(
+    c: _Array, q: _Array, p0: _Array, c_root: _Array
+) -> tuple[_Array, DitherMethod, float, float]:
+    """:func:`dither_covariance`'s optimum on checked, symmetric ``C``, ``Q`` and ``P0``, with
+    ``c_root`` ``C^1/2``: the covariance, the route, its gap and its value."""
+    c_inverse_root = np.linalg.inv(c_root)
+    # In C's whitened coordinates, V = C^-1/2 Vw C^-1/2, the cost is tr(Vw) and the regret
+    # tr(Qw (Pw + Vw)^-1): the optimum's precision is Qw^1/2.
+    qw = _symmetric(c_root @ q @ c_root)
+    pw = _symmetric(c_root @ p0 @ c_root)
+    mw = _symmetric_root(qw, "weight", definite=True)
+    vw = _symmetric(mw - pw)
+    values = np.linalg.eigvalsh(vw)
+    scale = float(np.max(np.abs(np.linalg.eigvalsh(mw))))
+    if values[0] >= -_DITHER_PSD * scale:
+        method: DitherMethod = "closed_form"
+        vw = _psd(vw)
+        gap = 0.0
+    else:
+        method = "numeric"
+        vw, gap = _dither_numeric(qw, pw, vw, scale)
+    covariance = _symmetric(c_inverse_root @ vw @ c_inverse_root)
+    value = (
+        2.0 * float(np.trace(mw)) - float(np.sum(c * p0))
+        if method == "closed_form"
+        else _dither_value(covariance, c, q, p0)
+    )
+    return covariance, method, gap, value
 
 
 def _symmetric(m: _Array) -> _Array:
@@ -1131,6 +1145,278 @@ def _white_dither(c: _Array, q: _Array, p0: _Array) -> float:
     while slope(high) < 0.0:
         high *= 2.0
     return float(optimize.brentq(slope, low, high, xtol=1e-300))
+
+
+@dataclass(frozen=True)
+class UnmovedDither:
+    """What :func:`unmoved_dither` recommends: the covariance of a dither over the levers, drawn
+    afresh each transition, what it costs a transition, and the ``channel_error`` a fit is
+    predicted to read with it, beside the white dither predicted to read the same.
+
+    Experimental: it may change or be withdrawn in any release.
+
+    ``unmoved`` ``(m, r)`` is an orthonormal basis of the lever directions the fit's log never
+    moved, along which ``precision`` is zero. ``precision`` and ``weight`` are the ``P`` and
+    ``lambda Q`` the design solved, so ``dither_covariance(cost, weight, precision)`` returns
+    ``covariance``, by ``method``, within ``gap``. ``isotropic`` is the ``v`` of the white dither
+    ``v I`` predicted to read the same ``channel_error``, and ``isotropic_cost`` its ``v tr C``.
+    """
+
+    covariance: _Array  # (m, m), positive semidefinite
+    cost: float
+    channel_error: float
+    method: DitherMethod
+    gap: float
+    unmoved: _Array  # (m, r), orthonormal
+    precision: _Array  # (m, m), positive semidefinite
+    weight: _Array  # (m, m), positive definite
+    isotropic: float
+    isotropic_cost: float
+
+
+def unmoved_dither(
+    fit: CausalDynamicsFit,
+    cost: ArrayLike,
+    *,
+    periods: int,
+    target: float | None = None,
+    budget: float | None = None,
+) -> UnmovedDither:
+    """The least-cost dither that moves the lever directions a fitted log never moved, at a target
+    ``channel_error`` or at a cap on its cost.
+
+    Experimental: it may change or be withdrawn in any release.
+
+    **The prior, from the fit.** On a channel constant in the state, state ``i``'s row of the
+    channel over the ``m`` levers, ``b_i``, has the fit's robust covariance ``S_i``. The log
+    identifies ``a' b_i`` only for ``a`` orthogonal to the span ``N`` of the lever directions it
+    never moved (:attr:`chc.dynamics_id.CausalDynamicsFit.unmoved`): along ``N`` the fit holds the
+    channel to the log, which is not an estimate. So the prior's precision is
+    ``A (A' S_i A)^-1 A'``, ``A`` an orthonormal basis of ``N``'s complement, zero along ``N``
+    whatever ``S_i`` holds there. Times ``s_i^2``, the mean square of state ``i``'s moment
+    residual, it is the log's Gram of the levers' residuals, the same for each state under
+    homoskedastic noise; ``P0`` is its mean over the ``n`` states and ``s^2`` the mean of the
+    ``s_i^2``.
+
+    **What the dither adds.** A dither of covariance ``V``, independent of the state and of the
+    covariates, added to the levers for ``periods`` transitions, adds ``periods V / s_i^2`` to
+    state ``i``'s precision (``n V (x) Sigma^-1`` in :func:`dither_covariance`). A fit of a log
+    that holds the fitted log's information and the dither's, such as the fitted log's policy run
+    again for as many transitions with the dither added, is predicted to read
+
+        channel_error^2 = s^2 tr((P0 + periods V)^-1) / m = tr(Q (P + V)^-1),
+
+    ``P = P0 / periods`` and ``Q = s^2 I / (m periods)``: finite only where ``P + V`` has full
+    rank, so any dither that reaches a target restores the rank the log lacked.
+
+    **The design.** The least ``tr(C V)`` at ``channel_error <= target`` is a convex problem; its
+    KKT conditions are :func:`dither_covariance`'s at the weight ``lambda Q``, ``lambda`` the
+    multiplier: the design is that optimum at the ``lambda`` whose predicted error is the target,
+    found by Brent's method in ``log lambda``. Under ``budget`` it is the one whose cost is the
+    budget, the least error at that cost. Where ``C^-1 # (lambda Q)`` clears ``P`` the optimum is
+    the closed form; where the log moved its directions far more than the target asks, it does
+    not, and the numeric route's ``gap`` bounds the miss in the units of ``lambda Q``. As ``P``
+    grows along its range the optimum tends to a closed form (``validation/dither_unmoved.mac``):
+    with ``U`` an orthonormal basis of ``N`` and ``K = U' C^-1 U``, the dither
+    ``C^-1 U K^-1 S K^-1 U' C^-1``, ``S = K # (lambda U' Q U)``. It moves the levers along
+    ``C^-1 U``, leaning into the moved directions as far as that makes moving ``N`` cheaper: a unit
+    of precision along ``N`` costs the Schur complement ``K^-1``. At an error ``e`` along ``N`` it
+    costs ``tr(R)^2 / e``, ``R = (K^-1/2 U' Q U K^-1/2)^1/2``, and the white dither ``v I`` of
+    that error costs ``tr(C) tr(U' Q U) / e``; on one direction ``d`` their ratio is
+    ``1 / (d' C^-1 d tr C)``, 1/2 for two levers that cost alike and always moved together.
+
+    The numbers are by construction (R19): no environment CHC did not write has levers that move
+    together with a known channel. On such a log of 2000 transitions, two levers set to one value,
+    the dither designed at a target ``channel_error`` of 0.004 cost 0.565 to 0.584 of the white
+    dither's at ``C = I`` over five seeds, and 0.153 to 0.159 at ``C = [[2, 1], [1, 1]]``; a second
+    log, the same policy with the dither added, read ``identified=True`` with no direction unmoved
+    and a ``channel_error`` 0.989 to 1.033 times the prediction over the ten
+    (``tests/test_unmoved_dither.py``).
+
+    It is a certainty-equivalent design, as :func:`dither_covariance` is, and the prediction is
+    the least-squares fit's under independent transitions, so it refuses a fit read otherwise.
+
+    Args:
+        fit: an identified fit (:func:`chc.dynamics_id.fit_causal_residual`) on an adjustment set,
+            under Euler, unweighted, without ``clusters`` or ``periods``, of a channel constant in
+            the state (``channel_degree=0``).
+        cost: ``C``, ``(m, m)`` symmetric positive definite: what a dither of covariance ``V``
+            costs a transition is ``tr(C V)``.
+        periods: the transitions the dither runs for, at least 1.
+        target: the ``channel_error`` to reach, positive; give it or ``budget``.
+        budget: the most ``tr(C V)`` may be, positive; give it or ``target``.
+
+    Raises:
+        ValueError: on a fit read otherwise than above, a ``cost`` that is not ``(m, m)``
+            symmetric positive definite, ``periods`` below 1, both or neither of ``target`` and
+            ``budget``, or one of them not positive and finite.
+    """
+    levers = _dither_fit_levers(fit)
+    c = _matrix(cost, "cost", levers)
+    c_root = _symmetric_root(c, "cost", definite=True)
+    c = _symmetric(c)
+    if isinstance(periods, bool) or not isinstance(periods, int) or periods < 1:
+        raise ValueError(f"periods is {periods!r}; it is a count of transitions, at least 1")
+    if (target is None) == (budget is None):
+        raise ValueError("give one of target and budget")
+    name, bound = ("target", target) if target is not None else ("budget", budget)
+    assert bound is not None
+    if not (math.isfinite(bound) and bound > 0.0):
+        raise ValueError(f"{name} is {bound!r}; it must be positive and finite")
+    gram, noise, unmoved = _fit_information(fit)
+    p = _symmetric(gram / periods)
+    q = noise / (levers * periods) * np.eye(levers)
+    covariance, method, gap, scale = _least_cost_dither(
+        c, q, p, c_root, error=None if target is None else target**2, budget=budget
+    )
+    error = _dither_value(covariance, np.zeros_like(c), q, p)
+    isotropic = _isotropic_dither(q, p, error)
+    design = UnmovedDither(
+        covariance=_frozen(covariance),
+        cost=float(np.sum(c * covariance)),
+        channel_error=math.sqrt(error),
+        method=method,
+        gap=gap,
+        unmoved=_frozen(unmoved),
+        precision=_frozen(p),
+        weight=_frozen(scale * q),
+        isotropic=isotropic,
+        isotropic_cost=isotropic * float(np.trace(c)),
+    )
+    _log.info(
+        "unmoved dither: %s, %d unmoved directions",
+        method,
+        unmoved.shape[1],
+        extra={
+            "chc_event": "unmoved_dither",
+            "method": method,
+            "unmoved": int(unmoved.shape[1]),
+            "cost": design.cost,
+            "channel_error": design.channel_error,
+            "isotropic_cost": design.isotropic_cost,
+            "gap": gap,
+        },
+    )
+    return design
+
+
+def _dither_fit_levers(fit: CausalDynamicsFit) -> int:
+    """The levers of a fit :func:`unmoved_dither` reads, after checking it can."""
+    if not fit.identified or fit._field_terms is None or fit.moment_residual is None:
+        raise ValueError("the fit is not identified: it holds no covariance to build a prior from")
+    if fit.method != "orthogonal":
+        raise ValueError(
+            f"the fit's method is {fit.method!r}; the dither's information is the least-squares "
+            "fit's, on an adjustment set"
+        )
+    if fit.integrator != "euler" or fit.weighted:
+        raise ValueError("the fit must be an unweighted Euler fit, whose information is the Gram's")
+    if fit.clusters is not None or fit.periods is not None:
+        raise ValueError(
+            "the fit reads its error under clusters or periods; the dither's information counts "
+            "independent transitions"
+        )
+    _, levers, features = fit.residual.channel.shape
+    if features != 1:
+        raise ValueError(
+            f"the channel has {features} features a lever; a dither's information is V alone only "
+            "on a channel constant in the state (channel_degree=0)"
+        )
+    return int(levers)
+
+
+def _fit_information(fit: CausalDynamicsFit) -> tuple[_Array, float, _Array]:
+    """``P0``, ``(m, m)``: the information of the fit's log on each state's row of the channel
+    times that state's noise, averaged over the states, zero along the unmoved directions; the
+    noises' mean ``s^2``; and an orthonormal basis ``(m, r)`` of the unmoved directions."""
+    states, levers, _ = fit.residual.channel.shape
+    assert fit._field_terms is not None  # checked
+    assert fit.moment_residual is not None
+    count = 0 if fit.unmoved is None else fit.unmoved.shape[1] // states
+    # every state's channel is unmoved along the same directions, the first state's first
+    directions = (
+        np.asarray(fit.unmoved, dtype=np.float64)[:levers, :count]
+        if count
+        else np.zeros((levers, 0))
+    )
+    basis = np.linalg.qr(directions, mode="complete")[0]
+    unmoved, moved = basis[:, :count], basis[:, count:]
+    covariance = fit._field_terms.channel[0]
+    noise = np.mean(np.asarray(fit.moment_residual, dtype=np.float64) ** 2, axis=0)
+    gram = np.zeros((levers, levers))
+    for state in range(states):
+        rows = slice(state * levers, (state + 1) * levers)
+        inner = moved.T @ covariance[rows, rows] @ moved
+        gram += noise[state] * moved @ np.linalg.solve(inner, moved.T)
+    return _symmetric(gram / states), float(np.mean(noise)), unmoved
+
+
+def _least_cost_dither(
+    c: _Array,
+    q: _Array,
+    p: _Array,
+    c_root: _Array,
+    *,
+    error: float | None,
+    budget: float | None,
+) -> tuple[_Array, DitherMethod, float, float]:
+    """The least ``tr(C V)`` over ``V >= 0`` at ``tr(Q (P + V)^-1) <= error``, or the least
+    ``tr(Q (P + V)^-1)`` at ``tr(C V) <= budget``: :func:`dither_covariance`'s optimum at the
+    weight ``lambda Q`` whose error, or cost, is the bound, ``lambda`` by Brent's method in
+    ``log lambda``. With the route, its gap and ``lambda``; ``V = 0`` and ``lambda = 0`` where
+    ``P`` alone reaches ``error``."""
+    zero = np.zeros_like(p)
+    if error is not None and _dither_value(zero, zero, q, p) <= error:
+        return zero, "closed_form", 0.0, 0.0
+
+    def optimum(log_scale: float) -> tuple[_Array, DitherMethod, float, float]:
+        return _dither_optimum(c, math.exp(log_scale) * q, p, c_root)
+
+    def miss(log_scale: float) -> float:
+        """Falls with ``log lambda``: the error falls and the cost grows."""
+        v = optimum(log_scale)[0]
+        if error is not None:
+            return math.log(_dither_value(v, zero, q, p) / error)
+        assert budget is not None
+        return 1.0 - float(np.sum(c * v)) / budget
+
+    # Without a prior the optimum is sqrt(lambda) C^-1 # Q, of error T / sqrt(lambda) and cost
+    # T sqrt(lambda), T = tr((C^1/2 Q C^1/2)^1/2): the bracket starts there.
+    t = float(np.trace(_symmetric_root(_symmetric(c_root @ q @ c_root), "weight", definite=True)))
+    if error is not None:
+        start = 2.0 * math.log(t / error)
+    else:
+        assert budget is not None
+        start = 2.0 * math.log(budget / t)
+    low, high = start - 2.0, start + 2.0
+    for _ in range(200):
+        if miss(low) > 0.0:
+            break
+        low -= 2.0
+    for _ in range(200):
+        if miss(high) < 0.0:
+            break
+        high += 2.0
+    root = float(optimize.brentq(miss, low, high, xtol=1e-12, rtol=1e-14))
+    covariance, method, gap, _ = optimum(root)
+    return covariance, method, gap, math.exp(root)
+
+
+def _isotropic_dither(q: _Array, p: _Array, error: float) -> float:
+    """The ``v >= 0`` at which ``tr(Q (P + v I)^-1)`` is ``error``, or 0 where ``P`` alone reads
+    less. Over ``P``'s eigenvalues ``l_k``, ``q_k`` ``Q``'s diagonal in their basis, it is
+    ``sum_k q_k / (l_k + v)``, which falls in ``v``: at most ``tr(Q) / error`` by its bound
+    ``tr(Q) / v``, and at least ``q_0 / error - l_0`` by its first term alone."""
+    values, vectors = np.linalg.eigh(p)
+    rotated = np.diag(vectors.T @ q @ vectors)
+
+    def miss(v: float) -> float:
+        return float(np.sum(rotated / (values + v))) - error
+
+    low = max(float(rotated[0]) / error - float(values[0]), 0.0)
+    if miss(low) <= 0.0:
+        return low
+    return float(optimize.brentq(miss, low, float(np.trace(q)) / error, xtol=1e-300))
 
 
 @dataclass(frozen=True)

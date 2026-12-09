@@ -25,6 +25,18 @@ experimental may change in any minor release (`docs/api/index.md`).
   Each of the nine planted wrong certificates of `tests/mutants/chc_mutants.py` moves its
   object's claim. No stored field, record field, `SCHEMA_VERSION` or number moves: a decision
   record does not carry the claim, and a replay reads it again (ADR 0175).
+- **`chc.experiment.unmoved_dither`** (experimental), the least-cost dither that moves the lever
+  directions a fitted log never moved (`CausalDynamicsFit.unmoved`), at a target `channel_error`
+  or at a cap on its cost `tr(C V)`. It builds the prior from the fit's channel covariance, with
+  no information along the unmoved directions, and solves `dither_covariance` at the multiplier
+  that reaches the target. It returns `UnmovedDither`: the covariance, its cost, the predicted
+  `channel_error`, and the white dither of that error with its cost. By construction (R19): on
+  CHC's log of two levers always set together, five seeds, the design costs 0.565 to 0.584 of
+  the white dither's at `C = I` and 0.153 to 0.159 at `C = [[2, 1], [1, 1]]`. A second log, the
+  same policy with the dither added, reads `identified=True` with no direction unmoved, at 0.989
+  to 1.033 times the predicted `channel_error`. `validation/dither_unmoved.mac` extends
+  `dither_covariance.mac`'s closed form to a prior of deficient rank: the Schur complement's limit
+  and two optima at 40 digits (ADR 0176).
 
 ### Documentation
 
