@@ -56,11 +56,12 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal
+from typing import ClassVar, Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from chc.claim import Claim, ClaimForm
 from chc.evaluation import AffinePolicy, LinearGaussianPlant
 from chc.uncertainty import confounding_robust_inflation
 
@@ -526,6 +527,38 @@ class ExitProbability:
     # in it, and the bound is Cosner et al.'s geometric form; "outward": below that, the summed one
     branch: Literal["inward", "outward"]
     scope: Literal["everywhere", "states"]
+
+    _claim_form: ClassVar[ClaimForm] = ClaimForm(
+        what="the chance that the closed loop leaves {h >= -level} within steps steps",
+        object="realisation",
+        premises=(
+            ("upper", "h is at most upper everywhere, as a QuadraticBarrier is"),
+            (
+                "drift_condition",
+                "E[h(x') | x] >= alpha h(x) + slack at every state the loop visits",
+            ),
+            ("noise", "the noise is independent of the past and of the state"),
+        ),
+        basis=("validation/exit_probability.mac",),
+    )
+
+    def claim(self) -> Claim:
+        """The bound as one :class:`chc.claim.Claim`. *Experimental.*
+
+        The drift condition is checked where it was read at every state, and assumed where it
+        was read at the states given."""
+        return self._claim_form.fill(
+            {
+                "upper": "checked",
+                "drift_condition": "checked" if self.scope == "everywhere" else "assumed",
+                "noise": "assumed",
+            },
+            scope={"steps": self.steps},
+            errors={"exit_probability": ("statistical", self.bound)},
+            refusals=["the bound is 1, where the theorem says nothing"]
+            if self.bound >= 1.0
+            else [],
+        )
 
 
 def _exit_bound(
