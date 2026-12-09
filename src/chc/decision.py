@@ -1167,6 +1167,7 @@ class DitherCheck:
         ),
         basis=(
             "validation/confounded_log_equivalence.mac",
+            "validation/dither_check_size.py",
             "validation/dither_hausman.mac",
             "validation/dither_persistence.mac",
         ),
