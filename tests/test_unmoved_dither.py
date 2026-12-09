@@ -28,6 +28,10 @@ from chc.experiment import (
 C2 = np.array([[2.0, 1.0], [1.0, 1.0]])
 Q2 = np.array([[1.0, -0.5], [-0.5, 2.0]])
 TOGETHER = np.ones((2, 2)) / 4.0  # 0.5 e e', e = (1, 1)/sqrt 2: nothing along d = (1, -1)/sqrt 2
+# The numeric route stops where its objective is flat to rounding, so the plan, and what is read
+# off it alone (its error, its cost), holds to about that rounding's square root: CI's CPUs put
+# them 1e-9 to 3e-9 apart. The Lagrangian, second order in the plan, holds to the certified gap.
+NUMERIC = 1e-7
 D = np.array([1.0, -1.0]) / math.sqrt(2.0)
 CHANNEL = np.array([[0.8, 0.1], [-0.4, 0.3]])
 ROWS = 2000
@@ -51,11 +55,11 @@ def test_two_levers_that_cost_alike_take_the_rational_optimum() -> None:
     v, method, gap, scale = _core(np.eye(2), np.eye(2), TOGETHER, error=32 / 5)
     assert method == "numeric"
     assert 0.0 <= gap <= 1e-9
-    np.testing.assert_allclose(v, 5 / 22 * np.outer(D, D), rtol=0.0, atol=1e-10)
+    np.testing.assert_allclose(v, 5 / 22 * np.outer(D, D), rtol=0.0, atol=NUMERIC)
     assert scale == pytest.approx(25 / 484, rel=1e-8)
     white = _isotropic_dither(np.eye(2), TOGETHER, 32 / 5)
     assert white == pytest.approx((math.sqrt(89.0) - 3.0) / 32.0, rel=1e-12)
-    assert float(np.trace(v)) / (2.0 * white) == pytest.approx(0.56518096054803, rel=1e-9)
+    assert float(np.trace(v)) / (2.0 * white) == pytest.approx(0.56518096054803, rel=NUMERIC)
 
 
 def test_a_rank_one_optimum_matches_the_forty_digit_solution() -> None:
@@ -63,10 +67,10 @@ def test_a_rank_one_optimum_matches_the_forty_digit_solution() -> None:
     v, method, gap, scale = _core(C2, np.eye(2), TOGETHER, error=32 / 5)
     y = np.array([0.2765121020868903523849627714326737845607, -0.4030652020700044909815173116869])
     assert method == "numeric"
-    np.testing.assert_allclose(v, np.outer(y, y), rtol=0.0, atol=1e-9)
+    np.testing.assert_allclose(v, np.outer(y, y), rtol=0.0, atol=NUMERIC)
     assert scale == pytest.approx(0.0213535623753369366321865662162, rel=1e-8)
     error = _dither_value(v, np.zeros((2, 2)), np.eye(2), TOGETHER)
-    assert error == pytest.approx(6.4, rel=1e-9)
+    assert error == pytest.approx(6.4, rel=NUMERIC)
     # The numeric route is exact to its certified gap, not to rounding: L-BFGS stops at another
     # iterate on another CPU (1e-9 apart in cost on CI). By duality at the weight lambda, the cost
     # plus lambda times the error's excess lies between the optimum and the optimum plus the gap.
@@ -235,7 +239,7 @@ def test_the_design_is_dither_covariance_s_at_its_weight_and_precision(
 def test_a_budget_reaches_the_least_error_it_buys(together: CausalDynamicsFit) -> None:
     at_target = unmoved_dither(together, np.eye(2), periods=ROWS, target=TARGET)
     at_budget = unmoved_dither(together, np.eye(2), periods=ROWS, budget=at_target.cost)
-    assert at_budget.cost == pytest.approx(at_target.cost, rel=1e-9)
+    assert at_budget.cost == pytest.approx(at_target.cost, rel=NUMERIC)
     assert at_budget.channel_error == pytest.approx(TARGET, rel=1e-7)
 
 
