@@ -24,7 +24,13 @@ said which dither identifies what it lacks, and at what cost.
   robust covariance `S_i` of the channel's row is read only on the complement `A` of the unmoved
   span: the precision is `A (A' S_i A)^-1 A'`. This is zero along the unmoved span whatever `S_i`
   holds there. Multiplied by the state's noise `s_i^2` (the mean square of its moment residual),
-  it is the log's Gram of the lever residuals. `P0` is its mean over the states.
+  it is the log's Gram of the lever residuals. `P0` is its mean over the states. `unmoved` holds
+  raw coefficient moves (`_kept` returns the scaled null vectors times the scale, and
+  `_unmoved_parameters` pushes them through the raw actions); they are orthogonal only once
+  scaled by `_parameter_size`. `A` is their complement in raw coordinates, since `S_i` is the raw
+  coefficients' covariance and an identified functional is one that reads nothing of the raw
+  span. With the second lever in units a hundred times the first's, a complement taken in the
+  scaled coordinates missed the span, and the second log read 1.33 to 1.73 times the prediction.
 - **The target is the fit's own `channel_error`.** A dither `V` for `periods` transitions adds
   `periods V / s_i^2` to each state's precision. So the predicted error is
   `channel_error^2 = s^2 tr((P0 + periods V)^-1) / m = tr(Q (P + V)^-1)`, with `P = P0 / periods`
@@ -63,7 +69,9 @@ said which dither identifies what it lacks, and at what cost.
   transitions, five seeds, target `channel_error` 0.004), the design costs 0.565 to 0.584 of the
   white dither at `C = I`. At `C = [[2, 1], [1, 1]]` it costs 0.153 to 0.159. A second log, the
   same policy plus the designed dither, reads `identified=True` with no direction unmoved. Its
-  `channel_error` is 0.989 to 1.033 times the prediction over the ten cases. The plan's kill
+  `channel_error` is 0.989 to 1.033 times the prediction over the ten cases, and 0.989 to 1.049
+  with the second lever logged in units a hundred times the first's, where the design costs 0.500
+  and 0.327 of the white dither, its Schur limit. The plan's kill
   margin, a design within 5 % of the white dither's cost, is not met at either cost.
 - A fit with no unmoved direction is also accepted. The design then is the least-cost dither to
   reach the target. Where the log alone reaches it, the design is `V = 0`.

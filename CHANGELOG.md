@@ -34,7 +34,8 @@ experimental may change in any minor release (`docs/api/index.md`).
   CHC's log of two levers always set together, five seeds, the design costs 0.565 to 0.584 of
   the white dither's at `C = I` and 0.153 to 0.159 at `C = [[2, 1], [1, 1]]`. A second log, the
   same policy with the dither added, reads `identified=True` with no direction unmoved, at 0.989
-  to 1.033 times the predicted `channel_error`. `validation/dither_unmoved.mac` extends
+  to 1.033 times the predicted `channel_error`, and 0.989 to 1.049 with the second lever logged
+  in units a hundred times the first's. `validation/dither_unmoved.mac` extends
   `dither_covariance.mac`'s closed form to a prior of deficient rank: the Schur complement's limit
   and two optima at 40 digits (ADR 0176).
 

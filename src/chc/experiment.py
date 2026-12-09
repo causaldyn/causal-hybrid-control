@@ -1193,8 +1193,13 @@ def unmoved_dither(
     never moved (:attr:`chc.dynamics_id.CausalDynamicsFit.unmoved`): along ``N`` the fit holds the
     channel to the log, which is not an estimate. So the prior's precision is
     ``A (A' S_i A)^-1 A'``, ``A`` an orthonormal basis of ``N``'s complement, zero along ``N``
-    whatever ``S_i`` holds there. Times ``s_i^2``, the mean square of state ``i``'s moment
-    residual, it is the log's Gram of the levers' residuals, the same for each state under
+    whatever ``S_i`` holds there. ``unmoved`` holds raw coefficient moves, each one a move the
+    log's actions push nothing with, and ``S_i`` is the raw coefficients', so ``A`` is the
+    complement in raw coordinates: the functionals that read nothing of ``N``. Taken in the scaled
+    coordinates the field orthogonalises the directions in, with the second lever logged in units
+    a hundred times the first's, the nulled span missed, and a second log read 1.33 to 1.73 times
+    the prediction. Times ``s_i^2``, the mean square of state ``i``'s moment residual, the
+    precision is the log's Gram of the levers' residuals, the same for each state under
     homoskedastic noise; ``P0`` is its mean over the ``n`` states and ``s^2`` the mean of the
     ``s_i^2``.
 
@@ -1230,8 +1235,8 @@ def unmoved_dither(
     the dither designed at a target ``channel_error`` of 0.004 cost 0.565 to 0.584 of the white
     dither's at ``C = I`` over five seeds, and 0.153 to 0.159 at ``C = [[2, 1], [1, 1]]``; a second
     log, the same policy with the dither added, read ``identified=True`` with no direction unmoved
-    and a ``channel_error`` 0.989 to 1.033 times the prediction over the ten
-    (``tests/test_unmoved_dither.py``).
+    and a ``channel_error`` 0.989 to 1.033 times the prediction over the ten; with the second lever
+    in units a hundred times the first's, 0.989 to 1.049 (``tests/test_unmoved_dither.py``).
 
     It is a certainty-equivalent design, as :func:`dither_covariance` is, and the prediction is
     the least-squares fit's under independent transitions, so it refuses a fit read otherwise.

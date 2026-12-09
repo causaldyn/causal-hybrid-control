@@ -110,24 +110,32 @@ def _known(t: float | jax.Array, x: jax.Array, u: jax.Array) -> jax.Array:
     return jnp.zeros_like(x)
 
 
-def _log(seed: int, dither: np.ndarray | None = None) -> dict[str, jax.Array]:
+def _log(seed: int, dither: np.ndarray | None = None, units: float = 1.0) -> dict[str, jax.Array]:
     """Two states, two levers the policy sets to one value, ``0.9 z - 0.3 x0 + 0.5 eta``, the
-    confounder ``z`` adjusted for; with ``dither``, a draw of that covariance added to the levers
-    each transition. The channel is ``CHANNEL``, the rates' noise sd 0.1."""
+    second logged in ``units`` times the first's, the confounder ``z`` adjusted for; with
+    ``dither``, a draw of that covariance added to the levers each transition. The channel is
+    :func:`_channel`'s, the rates' noise sd 0.1."""
     rng = np.random.default_rng(seed)
     x = rng.normal(0.0, 1.0, (ROWS, 2))
     z = rng.normal(0.0, 1.0, ROWS)
     level = 0.9 * z - 0.3 * x[:, 0] + rng.normal(0.0, 0.5, ROWS)
-    u = np.stack([level, level], axis=1)
+    u = np.stack([level, units * level], axis=1)
     if dither is not None:
         u = u + rng.multivariate_normal(np.zeros(2), dither, ROWS, method="eigh")
-    rate = x @ np.array([[-0.5, 0.2], [0.0, -0.3]]).T + u @ CHANNEL.T + np.outer(z, [1.5, 0.0])
+    rate = (
+        x @ np.array([[-0.5, 0.2], [0.0, -0.3]]).T + u @ _channel(units).T + np.outer(z, [1.5, 0.0])
+    )
     return {
         "x": jnp.asarray(x),
         "u": jnp.asarray(u),
         "x_next": jnp.asarray(x + 0.1 * rate + rng.normal(0.0, 0.01, (ROWS, 2))),
         "z": jnp.asarray(z[:, None]),
     }
+
+
+def _channel(units: float) -> np.ndarray:
+    """``CHANNEL`` with the second lever in ``units`` times its units: the same push."""
+    return CHANNEL / np.array([1.0, units])
 
 
 def _fit(data: dict[str, jax.Array], channel_degree: int = 0) -> CausalDynamicsFit:
@@ -168,6 +176,38 @@ def test_a_designed_dither_identifies_the_channel_at_the_predicted_error(
     assert abs(second.channel_error / design.channel_error - 1.0) <= 0.2
     channel = np.asarray(second.residual.channel)[:, :, 0]
     assert float(np.max(np.abs(channel - CHANNEL))) <= 4.0 * second.channel_error
+
+
+@pytest.mark.parametrize("seed", range(5))
+@pytest.mark.parametrize("cost", [np.eye(2), C2], ids=["levers that cost alike", "coupled cost"])
+def test_levers_logged_in_units_a_hundred_apart_are_designed_for_alike(
+    seed: int, cost: np.ndarray
+) -> None:
+    """The same logs with the second lever in units a hundred times the first's, ``u2 = 100 u1``:
+    the unmoved direction is ``(100, -1)`` in raw coefficients, which ``CausalDynamicsFit.unmoved``
+    holds raw, orthogonal only once scaled by ``_parameter_size``. The prior nulls that raw span,
+    and the second log reads as on levers of one unit: identified, nothing unmoved, its
+    ``channel_error`` 0.989 to 1.049 times the prediction over these ten cases, and the design
+    costs 0.500 of the white dither's at ``C = I`` and 0.327 at ``C = [[2, 1], [1, 1]]``, the
+    Schur limit ``1 / (d' C^-1 d tr C)``: the log's information along ``(1, 100)`` is that large.
+    Read in the scaled coordinates instead, the nulled span missed, and the second log read
+    1.33 to 1.73 times the prediction."""
+    units = 100.0
+    first = _fit(_log(seed, units=units))
+    design = unmoved_dither(first, cost, periods=ROWS, target=TARGET)
+    raw = np.array([units, -1.0]) / math.hypot(units, 1.0)
+    assert abs(float(design.unmoved[:, 0] @ raw)) == pytest.approx(1.0, abs=1e-9)
+    scale = float(np.max(np.linalg.eigvalsh(design.precision)))
+    assert float(np.linalg.norm(design.precision @ raw)) <= 1e-9 * scale
+    assert design.cost <= 0.95 * design.isotropic_cost
+    second = _fit(_log(1000 + seed, design.covariance, units=units))
+    assert second.identified
+    assert second.unmoved is not None
+    assert second.unmoved.shape[1] == 0
+    assert second.channel_error is not None
+    assert abs(second.channel_error / design.channel_error - 1.0) <= 0.2
+    channel = np.asarray(second.residual.channel)[:, :, 0]
+    assert float(np.max(np.abs(channel - _channel(units)))) <= 4.0 * second.channel_error
 
 
 def test_the_design_is_dither_covariance_s_at_its_weight_and_precision(
