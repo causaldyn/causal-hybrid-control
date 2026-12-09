@@ -49,6 +49,8 @@ from chc.misspecification import _clustered_squares, _parameter_cost, planned_co
 from chc.panel import Panel
 from chc.plan import PlannedCostBias, _bias_terms
 from chc.residual import ControlAffineResidual
+from test_estimability import _prescribe as _estimability_case
+from test_skill import check, declared
 
 DT = 0.1
 
@@ -293,6 +295,41 @@ def test_a_record_that_made_no_plan_replays() -> None:
 
 
 # ---- what the record holds ----
+
+
+def test_every_record_conforms_to_the_schema_and_holds_each_key_it_declares(
+    quickstart: Prescription,
+    two_levers: Prescription,
+    held: Prescription,
+    zoned: tuple[dict[str, np.ndarray], Prescription],
+) -> None:
+    """``docs/schema/decision-record-v3.schema.json`` declares what ``to_json`` writes, no less and
+    no more: each record here conforms, and each key it declares is held by one of them. Beside
+    the shapes above, a plan that keeps two levers on the log's line, a record that made no plan,
+    one whose barrier read the drift's error, and neighbours named by a column."""
+    records = [
+        quickstart,
+        two_levers,
+        held,
+        zoned[1],
+        _estimability_case("together"),
+        prescribe(
+            QUICKSTART,
+            adjustment=CausalGraph.from_edges(QUICKSTART_EDGES, latent=("demand",)),
+            levers=[Lever("incentive", lo=-2.0, hi=2.0)],
+            target=Target("supply", value=1.0),
+            horizon=15,
+            dt=DT,
+        ),
+        _quickstart(barrier_drift_error=True),
+        _two_levers(neighbours="market"),
+    ]
+    holds: set[tuple[str, str]] = set()
+    for made in records:
+        problems, seen = check(_text(made.to_json()))
+        assert problems == []
+        holds |= seen
+    assert declared("#/$defs/record") - holds == set()
 
 
 def test_the_record_holds_every_input_and_the_checks_the_plan_was_read_with(

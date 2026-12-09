@@ -31,6 +31,18 @@ experimental may change in any minor release (`docs/api/index.md`).
   where each is present. A line says the claim's `decision_use`, why where it is refused, and the
   premises not checked, a tested one with its p-value. `explain()` keeps its meaning. No number
   moves.
+- **`SKILL.md`, an Agent Skill for one decision**, also on the site as "The skill, step by step".
+  Its blocks run in order: read the panel, state the graph, `prescribe`, read both certificate
+  axes, evaluate from later logs, and write the record, which replays. Each step ends in the
+  library's own check, and one gate reads "usable for a decision": no claim of the certificates
+  the prescription carries refused, the descent converged, and the run in double precision. The
+  report is `Prescription.to_json()`; where a step raises `PanelError`, `DecisionError` or
+  `InfeasibleEvaluation`, it is a refusal with no schedule, the step, the exception's type and its
+  words. `tests/test_skill.py` runs the blocks on a stand-in and sets seven refusals against the
+  library's own verdicts. No public name and no record field moves.
+- **`docs/schema/decision-record-v3.schema.json`**, the record `to_json` writes at schema version
+  3, and the skill's refusal, in JSON Schema 2020-12. A test checks every record of the record
+  suite against it: each conforms, and each key it declares is held by one of them.
 
 ### Documentation
 

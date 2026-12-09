@@ -113,6 +113,9 @@ machine learning gives the action's effect, and the planner and the certificates
 from simulated logs, and reads the report line by line;
 [the expert path](https://causaldyn.github.io/causal-hybrid-control/quickstart/#the-expert-path)
 builds the model, the cost and the controller by hand.
+[The skill](https://causaldyn.github.io/causal-hybrid-control/skill/)
+([`SKILL.md`](https://github.com/causaldyn/causal-hybrid-control/blob/main/SKILL.md)) walks an
+agent through one decision, each step gated by the library's own check, to a record that replays.
 
 ## Examples
 
