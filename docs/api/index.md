@@ -39,7 +39,7 @@ Four tiers, by what a break costs you:
 |---|---|---|
 | **stable** | `dynamics` `integrate` `cost` `control` `plan` `barrier` `residual` `lqr` `mpc` `train` `adjoint` `decision` `panel` `graph` `dynamics_id` | the plant/control spine and the façade over it. Breaking changes wait for the next major and get a deprecation cycle |
 | **evolving** | the estimator, certificate and domain layers — `causal` `uncertainty` `regret` `irf` `did` `scm` `matching` `marketplace` and their neighbours | may gain keyword arguments in a minor; defaults may change with a changelog entry arguing why |
-| **experimental** | modules that exist to carry one research result — `games` `discovery` — and modules built ahead of the release that verifies them — `experiment` `switchback` on a plant CHC did not write, `zones` in the pre-registered study it is the plant of, `dlm`, `lift` and `allocation` on an external media-mix generator, `misspecification` on the zone plant, `response` in the plans it warm-starts, `geo_world` in the geo models scored on it, `claim` in the report that will print the claims | may change or be withdrawn in any release. Pin an exact version if you depend on one |
+| **experimental** | modules that exist to carry one research result — `games` `discovery` — and modules built ahead of the release that verifies them — `experiment` `switchback` on a plant CHC did not write, `zones` in the pre-registered study it is the plant of, `dlm`, `lift` and `allocation` on an external media-mix generator, `misspecification` on the zone plant, `response` in the plans it warm-starts, `geo_world` in the geo models scored on it, `claim` in the report that will print the claims, `economic` in the fare plans of causaldyn-bench's Track R | may change or be withdrawn in any release. Pin an exact version if you depend on one |
 | **research** | [`chc.research`](research/index.md): the modules that each carry one research result — `benchmark` `causal_bench` `deep_galerkin` `epidemic` `flagship` `galerkin` `koopman` `lalonde` `meanfield` `mintime` `mmm` `sensitivity` `spine` `stepwise_confounding` `surrogate` `symbolic` `transport` — and the research halves of `regret`, `games` and `residual` | outside the surface 0.20.0 freezes: may change or be withdrawn in any release, and `import chc` imports none of it. Pin an exact version if you depend on one |
 
 ## Stable
@@ -62,10 +62,13 @@ Modules that exist to carry one research result, and modules built ahead of the 
 verifies them: on a plant CHC did not write, or, for the marketplace plant `zones`, in the
 pre-registered study it is the plant of, for the discount model `dlm`, the lift fit `lift` and the
 budget's split `allocation` on an external media-mix generator, for the gate `misspecification`
-on the zone plant, for the response curves `response` in the plans they warm-start, and for
-the geo world `geo_world` in the geo models scored on it, and for the one reading of every
+on the zone plant, for the response curves `response` in the plans they warm-start, for the geo
+world `geo_world` in the geo models scored on it, for the one reading of every
 certificate a decision rests on, `claim`, in the report that will print it
-([ADR 0175](https://github.com/causaldyn/causal-hybrid-control/blob/main/docs/adr/0175-every-decision-path-certificate-reads-as-one-claim.md)).
+([ADR 0175](https://github.com/causaldyn/causal-hybrid-control/blob/main/docs/adr/0175-every-decision-path-certificate-reads-as-one-claim.md)),
+and for the planner of an economic value under a guardrail on a horizon's sum, `economic`, in the
+fare plans of causaldyn-bench's Track R
+([ADR 0179](https://github.com/causaldyn/causal-hybrid-control/blob/main/docs/adr/0179-an-economic-value-is-planned-only-where-it-is-concave.md)).
 They may change or be withdrawn in any minor release. Pin an exact version if you depend on one.
 
 122 entries in modules of other tiers are experimental on the same terms, for the same

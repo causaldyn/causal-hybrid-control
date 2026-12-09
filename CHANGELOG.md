@@ -9,6 +9,22 @@ experimental may change in any minor release (`docs/api/index.md`).
 
 ### Added
 
+- **`chc.economic`** (experimental), a planner for an economic value under guardrails on a
+  horizon's sums. A period's value is `a_k'y_k + b_k'u_k + u_k'C_k y_k` (`BilinearValue`): what an
+  outcome is worth, what a lever is worth or costs, and what a lever times an outcome is worth,
+  such as a fare factor times its riders at the list fare. The outcomes are affine in the levers
+  over the horizon (`AffineResponse`, an offset and a matrix, or a `LinearGaussianPlant`'s mean
+  path through `AffineResponse.from_plant`). `OutcomeSum` bounds a weighted sum of the outcomes
+  over the horizon, and `chc.control.LinearConstraint` rows bound the levers. `economic_plan`
+  maximises the value within the box and the rows where it is concave in the levers, and refuses
+  where it is not. Its `EconomicCertificate` gives the Hessian's largest eigenvalue, a duality gap
+  that bounds the plan's shortfall from the best plan at any multipliers, and the plan's worst
+  row violation; a refused plan has no actions, and the reason names the eigenvalue.
+  `validation/economic_plan.mac` derives the closed forms the tests hold the plan to: one zone,
+  two coupled zones, a guardrail that binds, the eigenvalues it refuses by, and the gap. The
+  module states the decision of causaldyn-bench's Track R, a day's revenue over 8 zones and 96
+  periods with the accepted share within a point of the status quo's and every factor on
+  `[0.6, 2]` (ADR 0179). `prescribe` and `QuadraticCost` do not change.
 - **`chc.claim`** (experimental), one reading of every certificate a decision rests on: what it
   bounds, on what object, over what scope, under which premises, and with which errors. A
   `Premise` is `checked` where the library verified it on the data, `tested` where a test of it
