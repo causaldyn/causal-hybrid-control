@@ -60,13 +60,19 @@ def test_two_levers_that_cost_alike_take_the_rational_optimum() -> None:
 
 def test_a_rank_one_optimum_matches_the_forty_digit_solution() -> None:
     # STEP 4b: C = [[2, 1], [1, 1]], the optimum is y y' off the unmoved direction
-    v, method, _, scale = _core(C2, np.eye(2), TOGETHER, error=32 / 5)
+    v, method, gap, scale = _core(C2, np.eye(2), TOGETHER, error=32 / 5)
     y = np.array([0.2765121020868903523849627714326737845607, -0.4030652020700044909815173116869])
     assert method == "numeric"
     np.testing.assert_allclose(v, np.outer(y, y), rtol=0.0, atol=1e-9)
-    assert float(np.sum(C2 * v)) == pytest.approx(0.0924746297158469557572558566706, rel=1e-10)
     assert scale == pytest.approx(0.0213535623753369366321865662162, rel=1e-8)
-    assert _dither_value(v, np.zeros((2, 2)), np.eye(2), TOGETHER) == pytest.approx(6.4, rel=1e-10)
+    error = _dither_value(v, np.zeros((2, 2)), np.eye(2), TOGETHER)
+    assert error == pytest.approx(6.4, rel=1e-9)
+    # The numeric route is exact to its certified gap, not to rounding: L-BFGS stops at another
+    # iterate on another CPU (1e-9 apart in cost on CI). By duality at the weight lambda, the cost
+    # plus lambda times the error's excess lies between the optimum and the optimum plus the gap.
+    lagrangian = float(np.sum(C2 * v)) + scale * (error - 6.4)
+    optimum = 0.0924746297158469557572558566706
+    assert -1e-13 <= lagrangian - optimum <= gap + 1e-13, (lagrangian - optimum, gap)
 
 
 def test_a_singular_prior_the_closed_form_clears() -> None:
