@@ -1,8 +1,9 @@
 """prescribe(dither=): the plan's channel against the one the logged draw instruments.
 
-The plant is ``x' = 0.9 x + 0.5 u + c w + e``, its logger ``u = d w + eta``: ``w`` the column a
-graph may leave out, ``eta`` the logged draw, all drawn afresh, or ``w`` AR(``persistence``) of unit
-variance. The check adds a fit and a reading; it moves nothing the plan was made from.
+The plant is ``x' = 0.9 x + 0.5 u + c w + e``, its logger ``u = d w + s eta``: ``w`` the column a
+graph may leave out, ``s eta`` the logged draw, all drawn afresh, or ``w`` AR(``persistence``) of
+unit variance; ``s`` is 1 but where a test says otherwise. The check adds a fit and a reading; it
+moves nothing the plan was made from.
 """
 
 from __future__ import annotations
@@ -23,7 +24,13 @@ LEVER = Lever("incentive", lo=-2.0, hi=2.0, unit_cost=0.05)
 
 
 def _logs(
-    c: float, d: float, seed: int, units: int = 100, periods: int = 6, persistence: float = 0.0
+    c: float,
+    d: float,
+    seed: int,
+    units: int = 100,
+    periods: int = 6,
+    persistence: float = 0.0,
+    s: float = 1.0,
 ) -> Panel:
     rng = np.random.default_rng(seed)
     x = rng.normal(0.0, 1.0, units)
@@ -34,9 +41,9 @@ def _logs(
     for t in range(periods):
         fresh, eta, e = rng.standard_normal((3, units))
         w = persistence * w + math.sqrt(1.0 - persistence**2) * fresh
-        u = d * w + eta
+        u = d * w + s * eta
         for name, value in zip(
-            names, (np.arange(units), np.full(units, t), x, u, w, eta, 0.5 * x), strict=True
+            names, (np.arange(units), np.full(units, t), x, u, w, s * eta, 0.5 * x), strict=True
         ):
             rows[name].append(value)
         x = 0.9 * x + 0.5 * u + c * w + e
@@ -220,3 +227,11 @@ def test_dither_refuses_a_lever_that_follows_its_logged_rule() -> None:
             dt=1.0,
             dither="draw",
         )
+
+
+@pytest.mark.parametrize("seed", [125, 144, 175, 178, 236])
+def test_a_draw_of_zeros_is_refused(seed: int) -> None:
+    # s = 0: the logger never draws, and the draw is logged as a column of zeros. Under the spline
+    # nuisance these logs read relevances of 0.01 to 0.11 from rounding and were tested.
+    with pytest.raises(DecisionError, match=r"relevances \[0\.0, 0\.0\]"):
+        _prescribe(_logs(c=0.0, d=1.0, seed=seed, s=0.0), EMPTY, dither="draw")

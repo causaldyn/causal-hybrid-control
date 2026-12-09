@@ -76,12 +76,33 @@ experimental may change in any minor release (`docs/api/index.md`).
   read, through the class it returns for a function, or an entry with its reason in
   `UNREGISTERED` (`tests/test_claim_registry.py`), 24 of them and one for the research tier.
 
+### Fixed
+
+- **`prescribe(dither=)`'s check refuses a draw of zeros under the spline nuisance.** The
+  instrument's relevance read its push as the first stage's fit of the actions less the
+  nuisances' fit of that: two fits of one span of the states, in the spline's raw truncated
+  powers and in the nuisances' orthonormal basis. For a draw of zeros their difference is
+  rounding, and on logs of 500 transitions it reached 1.7e-14 to 3.8e-14 of the actions' size,
+  above the rank cut of 64 eps, 1.4e-14. Whitened, it read relevances of 0.01 to 0.11, and the
+  check tested a channel no draw instruments: 5 of 300 logs of `validation/dither_check_size.py`'s
+  world at `s = 0`. The push is now the actions' fit on the first stage's columns that read the
+  instrument, less their fit on its states' part, the same push but for rounding; a draw of zeros
+  pushes exactly nothing, and all 300 logs are refused. At `s > 0`, on 32 logs at four strengths,
+  the check's p-value, cost, its error, share and the instrumented fit are the same bit for bit,
+  and each relevance moves by at most 1.7e-14 of itself. `prescribe(dither=)` stays experimental.
+
 ### Documentation
 
 - **Every stable name on one page.** "The stable names" lists the 158 names of the stable tier by
   module, each with the first sentence of its docstring and a link to its entry in the API
   reference. `scripts/stable_names_page.py` writes it from the modules' `__all__`, and a test fails
   when the page is stale or misses a name. `chc.plan.PriceStatus` gains the docstring it lacked.
+- **The dither check's size at a weak draw.** `DitherCheck` states its size on a graph that is
+  right as the logged draw weakens, over 2,000 logs at each of six strengths: 0.025 at a draw as
+  large as the logger's other push, and 0.0005 to 0.001 from a tenth of it down, at a level of 5 %.
+  The refusal for a draw without rank admits every draw that is not zero. The Anderson-Rubin test of
+  `ivmodels` 0.10.0 on the same logs is the oracle, run apart from the library
+  (`validation/dither_check_size.py`).
 
 ## [1.7.0] — 2026-12-05
 
