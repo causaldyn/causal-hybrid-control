@@ -491,11 +491,17 @@ class SplitConformal(eqx.Module):
     eps: float = eqx.field(static=True)
 
     _claim_form: ClassVar[ClaimForm] = ClaimForm(
-        what="marginal coverage of the next state by the calibrated interval",
+        what=(
+            "marginal coverage of the next state by the calibrated interval, at least 1 - alpha "
+            "by the split-conformal argument; coverage measures it on data given"
+        ),
         object="realisation",
         premises=(
             ("exchangeable", "the data are exchangeable with the calibration split"),
-            ("calibration_size", "the split holds at least (1 - alpha) / alpha scores"),
+            (
+                "calibration_size",
+                "the split holds at least (1 - alpha) / alpha scores, which calibrate enforces",
+            ),
         ),
     )
 

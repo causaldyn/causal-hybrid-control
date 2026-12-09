@@ -865,7 +865,12 @@ class DecisionCertificate:
         ),
         object="realisation",
         premises=(
-            ("identified", "the adjustment set identifies the levers' channel in the graph given"),
+            (
+                "identified",
+                "the adjustment set, Perkovic et al.'s canonical one, identifies the levers' "
+                "channel in the graph given; a lever the log never moves is held at its logged "
+                "level, not identified",
+            ),
             ("graph", "the graph given is the plant's"),
             (
                 "persistence",
@@ -873,14 +878,28 @@ class DecisionCertificate:
                 "covers its bias",
             ),
             (
-                "rate",
-                "the tube's rate bounds the field's slope in the state wherever the plan goes",
+                "field_error",
+                "the field's error is within its first-order standard error, read at Student's t "
+                "at the box's vertex where it is largest and at the state each planned step "
+                "starts from, as an error independent of the noise",
             ),
-            ("noise", "the plan's one-step error on the log is the plant's noise, Gaussian"),
+            (
+                "rate",
+                "the tube's rate bounds the field's slope in the state wherever the plan goes: it "
+                "does at every state (global), where the fitted slope at each planned action "
+                "carries the tube, and is read at the start alone otherwise (local)",
+            ),
+            (
+                "noise",
+                "the plan's one-step error on the log is the plant's noise, Gaussian and AR(1) "
+                "from step to step, which the tube holds with probability 0.95 at each step",
+            ),
             (
                 "radius",
                 "where a barrier was audited, the plant's channel is within the radius of the "
-                "fitted one, and its drift is the fitted one's or within barrier_drift_error of it",
+                "fitted one, by default an absolute radius under a sensitivity model of the "
+                "channel read at each step's state, and its drift is the fitted one's or within "
+                "barrier_drift_error of it",
             ),
         ),
         basis=(
@@ -890,6 +909,10 @@ class DecisionCertificate:
             "validation/exact_tube.mac",
             "validation/tube_level.mac",
             "proofs/barrier_feasibility.v",
+            "proofs/mathcomp/barrier_feasibility_lift.v",
+            "fuzz/fuzz_graph.py",
+            "tests/test_predictive_tube.py",
+            "tests/test_exact_tube.py",
         ),
     )
 
@@ -915,6 +938,7 @@ class DecisionCertificate:
                 "identified": "checked" if self.identification == "identified" else "assumed",
                 "graph": "assumed",
                 "persistence": "tested" if read else "assumed",
+                "field_error": "assumed",
                 "rate": "checked" if self.tube_rate == "global" else "assumed",
                 "noise": "assumed",
                 "radius": "assumed",
@@ -1821,7 +1845,8 @@ class Prescription:
         return "\n".join(lines)
 
     def report(self) -> str:
-        """A Markdown summary: the decision, both certificate axes, and the provenance.
+        """A Markdown summary: the decision, both certificate axes, each certificate read as one
+        claim (:mod:`chc.claim`, experimental), and the provenance.
 
         Text only, from string templates. No plotting dependency, so the output is deterministic
         and can be asserted on in a test rather than eyeballed.
@@ -1924,6 +1949,7 @@ class Prescription:
                 else ""
             ),
             "",
+            *self._claim_lines(),
             "## Provenance",
             "",
             f"- data sha256: `{self.provenance.data_sha256[:16]}...`",
@@ -2407,6 +2433,37 @@ class Prescription:
             f"tube at step {step} spreads over logs by {spreads[step]:.3g} about its mean, 0.95 or "
             "more: a report, not a guarantee per log"
         ]
+
+    def _claim_lines(self) -> list[str]:
+        """Each certificate the prescription carries, read as one claim: what it may do for the
+        decision, why where it is refused, and the premises it did not check, a tested one with
+        its p-value."""
+        plan = self.plan
+        labels = ("decision", "plan's tube", "barrier audit", "logger check", "dither check")
+        safety = None if plan is None else plan.safety
+        carried = (self.certificate, plan, safety, self.logger_check, self.dither_check)
+        lines = [
+            "## Claims",
+            "",
+            "Each certificate read as one claim (experimental, ADR 0175): what it may do for the "
+            "decision, and the premises it did not check on this data.",
+            "",
+        ]
+        for label, carrier in zip(labels, carried, strict=True):
+            if carrier is None:
+                continue
+            claim = carrier.claim()
+            use = claim.decision_use
+            if claim.refusals:
+                use += " (" + "; ".join(claim.refusals) + ")"
+            unchecked = ", ".join(
+                f"`{p.name}`" + ("" if p.evidence is None else f" (p = {p.evidence:.3g})")
+                for p in claim.premises
+                if p.status != "checked"
+            )
+            line = f"- {label} (`{type(carrier).__name__}`): **{use}**"
+            lines.append(line + (f"; unchecked: {unchecked}" if unchecked else ""))
+        return [*lines, ""]
 
     def _dither_lines(self) -> list[str]:
         check = self.dither_check

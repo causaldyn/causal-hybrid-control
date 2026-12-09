@@ -529,17 +529,23 @@ class ExitProbability:
     scope: Literal["everywhere", "states"]
 
     _claim_form: ClassVar[ClaimForm] = ClaimForm(
-        what="the chance that the closed loop leaves {h >= -level} within steps steps",
+        what=(
+            "the chance that the closed loop of a LinearGaussianPlant under a state feedback, an "
+            "AffinePolicy or a callable leaves {h >= -level} within steps steps from a known "
+            "start, by Ville's inequality on Kushner's supermartingale (Cosner, Culbertson, Taylor "
+            "and Ames, RSS 2023, Thm 5); an open-loop plan is refused"
+        ),
         object="realisation",
         premises=(
             ("upper", "h is at most upper everywhere, as a QuadraticBarrier is"),
             (
                 "drift_condition",
-                "E[h(x') | x] >= alpha h(x) + slack at every state the loop visits",
+                "E[h(x') | x] >= alpha h(x) + slack at every state the loop visits: read exactly "
+                "at every state under an AffinePolicy, and at the states given under a callable",
             ),
             ("noise", "the noise is independent of the past and of the state"),
         ),
-        basis=("validation/exit_probability.mac",),
+        basis=("validation/exit_probability.mac", "tests/test_exit_probability.py"),
     )
 
     def claim(self) -> Claim:
