@@ -39,6 +39,8 @@ from chc.uncertainty import HorizonConformal, SplitConformal
 
 ROOT = Path(__file__).resolve().parent.parent
 HORIZON = 5
+# Where the files a FORMAL_LINKS entry cites live; a basis may also name a fuzzer or a test.
+FORMAL_DIRECTORIES = ("proofs/", "validation/")
 
 
 def _contrast(p_value: float = 0.12) -> MisspecificationCost:
@@ -472,8 +474,8 @@ def _formal_links() -> dict[str, tuple[str, ...]]:
 
 
 def test_each_claim_s_basis_is_what_its_formal_link_cites() -> None:
-    """Where the object has a ``FORMAL_LINKS`` entry, its claim's basis names the files the entry
-    cites, and every file it names exists."""
+    """Where the object has a ``FORMAL_LINKS`` entry, the proofs and derivations its claim's basis
+    names are the files the entry cites, and every file it names exists."""
     links, linked, moved = _formal_links(), [], {}
     for name, build in BUILDERS.items():
         built = build()
@@ -482,7 +484,8 @@ def test_each_claim_s_basis_is_what_its_formal_link_cites() -> None:
         target = f"{type(built).__module__}.{name}"
         if target in links:
             linked.append(name)
-            if {Path(path).name for path in basis} != set(links[target]):
+            cited = {Path(path).name for path in basis if path.startswith(FORMAL_DIRECTORIES)}
+            if cited != set(links[target]):
                 moved[name] = (basis, links[target])
     assert moved == {}
     assert sorted(linked) == ["DitherCheck", "HorizonConformal", "LoggerCheck", "PlanRegretBound"]

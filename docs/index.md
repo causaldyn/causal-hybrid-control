@@ -35,6 +35,8 @@ and nightly builds, and what changes for chc on an accelerator.
   already know, and the problems it is the wrong tool for.
 - [Quickstart](quickstart.md) — from a panel of logs to a schedule and its certificate, in one
   call.
+- [The skill, step by step](skill.md) — one decision as an agent runs it: each step ends in
+  the library's own check, and the report is the decision record or the refusal.
 - [The decision lifecycle](lifecycle.md) — identify, plan, evaluate, experiment, deploy, adapt:
   what is built for each stage, where it is documented, and what is not built yet.
 - [What's inside](modules.md) — every area of the library, what it does, and where its evidence

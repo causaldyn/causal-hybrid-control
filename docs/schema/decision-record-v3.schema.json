@@ -1,0 +1,599 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://causaldyn.github.io/causal-hybrid-control/schema/decision-record-v3.schema.json",
+  "title": "A decision's report: its record, schema version 3, or a refusal",
+  "description": "What Prescription.to_json() writes, or the refusal SKILL.md builds.",
+  "oneOf": [{"$ref": "#/$defs/record"}, {"$ref": "#/$defs/refusal"}],
+  "$defs": {
+    "refusal": {
+      "type": "object",
+      "description": "A step that raised: its stage, the exception's type and its words.",
+      "additionalProperties": false,
+      "required": ["refused", "stage", "error_type", "reason", "schedule", "inputs"],
+      "properties": {
+        "refused": {"enum": [true]},
+        "stage": {"enum": ["panel", "prescribe", "evaluate", "replay"]},
+        "error_type": {
+          "enum": ["PanelError", "DecisionError", "NotIdentifiedError", "InfeasibleEvaluation"]
+        },
+        "reason": {"type": "string"},
+        "schedule": {"type": "null"},
+        "inputs": {
+          "type": "object",
+          "description": "The refused step's arguments; on a replay, the record's inputs."
+        }
+      }
+    },
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "target",
+        "levers",
+        "schedule",
+        "start",
+        "certificate",
+        "selection",
+        "drivers",
+        "budgets",
+        "provenance",
+        "run",
+        "logger_check",
+        "dither_check",
+        "inputs"
+      ],
+      "properties": {
+        "schema_version": {"enum": [3]},
+        "target": {"type": "string"},
+        "levers": {"$ref": "#/$defs/strings"},
+        "schedule": {
+          "type": ["array", "null"],
+          "description": "One row per step, one column per lever; null where no plan was made.",
+          "items": {"$ref": "#/$defs/numbers"}
+        },
+        "start": {"$ref": "#/$defs/start"},
+        "certificate": {"$ref": "#/$defs/certificate"},
+        "selection": {"$ref": "#/$defs/selection"},
+        "drivers": {"type": "array", "items": {"$ref": "#/$defs/driver"}},
+        "budgets": {"type": "array", "items": {"$ref": "#/$defs/budget"}},
+        "provenance": {"$ref": "#/$defs/provenance"},
+        "run": {"$ref": "#/$defs/run"},
+        "logger_check": {"$ref": "#/$defs/logger_check"},
+        "dither_check": {"$ref": "#/$defs/dither_check"},
+        "inputs": {"$ref": "#/$defs/inputs"}
+      }
+    },
+    "start": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["source", "states", "value", "units", "periods", "spread"],
+      "properties": {
+        "source": {"enum": ["given", "panel"]},
+        "states": {"$ref": "#/$defs/strings"},
+        "value": {"$ref": "#/$defs/numbers"},
+        "units": {"type": ["integer", "null"]},
+        "periods": {"type": "array", "items": {"$ref": "#/$defs/label"}},
+        "spread": {"type": ["array", "null"], "items": {"type": ["number", "null"]}}
+      }
+    },
+    "certificate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "identification",
+        "adjusted_for",
+        "reason",
+        "channel_error",
+        "overlap",
+        "certificate_status",
+        "certified_horizon",
+        "barrier_certified_steps",
+        "gamma",
+        "gamma_star",
+        "gamma_star_status",
+        "solver_status",
+        "solver_iterations",
+        "stationarity",
+        "stationarity_tolerance",
+        "stationarity_status",
+        "constraint_violation",
+        "violation_tolerance",
+        "violation_status",
+        "radius_model",
+        "lever_range_step",
+        "trustworthy_steps",
+        "regret_bound",
+        "regret_status",
+        "unmoved_levers",
+        "tube_rate",
+        "tube_noise",
+        "tube_persistence",
+        "tube_autoregression",
+        "tube_mode",
+        "tube_state_noise",
+        "tube_per_log_spread",
+        "tube_actions",
+        "error_clustered_by",
+        "error_clusters",
+        "error_periods",
+        "error_cosines",
+        "noise_persistence",
+        "noise_persistence_p",
+        "interference_p",
+        "estimability",
+        "identification_rank",
+        "unmoved_directions",
+        "first_loaded_step",
+        "relations",
+        "rule_levers",
+        "planned_cost_bias",
+        "planned_cost_bias_reason",
+        "barrier_drift_error"
+      ],
+      "properties": {
+        "identification": {"enum": ["identified", "asserted", "not_identified"]},
+        "adjusted_for": {"$ref": "#/$defs/strings"},
+        "reason": {"type": "string"},
+        "channel_error": {"type": ["number", "null"]},
+        "overlap": {"type": ["number", "null"]},
+        "certificate_status": {
+          "enum": ["not_evaluated", "no_tolerance", "uncertified", "partial", "certified"]
+        },
+        "certified_horizon": {"type": ["integer", "null"]},
+        "barrier_certified_steps": {"type": ["integer", "null"]},
+        "gamma": {"type": ["number", "null"]},
+        "gamma_star": {"type": ["number", "null"]},
+        "gamma_star_status": {"enum": ["finite", "every_level", "no_level", null]},
+        "solver_status": {"$ref": "#/$defs/solver_status"},
+        "solver_iterations": {"type": "integer"},
+        "stationarity": {"type": ["number", "null"]},
+        "stationarity_tolerance": {"type": ["number", "null"]},
+        "stationarity_status": {"$ref": "#/$defs/diagnostic_status"},
+        "constraint_violation": {"type": ["number", "null"]},
+        "violation_tolerance": {"type": ["number", "null"]},
+        "violation_status": {"$ref": "#/$defs/diagnostic_status"},
+        "radius_model": {"enum": ["relative", "absolute", null]},
+        "lever_range_step": {"type": ["integer", "null"]},
+        "trustworthy_steps": {"type": "integer"},
+        "regret_bound": {"type": ["number", "null"]},
+        "regret_status": {"$ref": "#/$defs/regret_status"},
+        "unmoved_levers": {"$ref": "#/$defs/strings"},
+        "tube_rate": {"enum": ["global", "local", null]},
+        "tube_noise": {"type": ["number", "null"]},
+        "tube_persistence": {"type": ["number", "null"]},
+        "tube_autoregression": {"type": ["array", "null"], "items": {"$ref": "#/$defs/numbers"}},
+        "tube_mode": {"enum": ["exact", "bound", null]},
+        "tube_state_noise": {"type": ["array", "null"], "items": {"$ref": "#/$defs/numbers"}},
+        "tube_per_log_spread": {"type": ["array", "null"], "items": {"type": ["number", "null"]}},
+        "tube_actions": {"enum": ["box", "plan", null]},
+        "error_clustered_by": {"type": ["string", "null"]},
+        "error_clusters": {"type": ["integer", "null"]},
+        "error_periods": {"type": ["integer", "null"]},
+        "error_cosines": {"type": ["integer", "null"]},
+        "noise_persistence": {"type": ["number", "null"]},
+        "noise_persistence_p": {"type": ["number", "null"]},
+        "interference_p": {"type": ["number", "null"]},
+        "estimability": {"enum": ["estimable", "held_to_log", "not_estimable", null]},
+        "identification_rank": {"type": ["integer", "null"]},
+        "unmoved_directions": {"type": ["integer", "null"]},
+        "first_loaded_step": {"type": ["integer", "null"]},
+        "relations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["weights", "level"],
+            "properties": {
+              "weights": {"$ref": "#/$defs/numbers"},
+              "level": {"type": ["number", "null"]}
+            }
+          }
+        },
+        "rule_levers": {"$ref": "#/$defs/strings"},
+        "planned_cost_bias": {"$ref": "#/$defs/planned_cost_bias"},
+        "planned_cost_bias_reason": {"type": ["string", "null"]},
+        "barrier_drift_error": {"type": ["number", "null"]}
+      }
+    },
+    "planned_cost_bias": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": [
+        "planned_cost",
+        "optimism",
+        "curvature",
+        "first_order",
+        "bias",
+        "bias_upper",
+        "direction",
+        "corrected_cost",
+        "unseen",
+        "free",
+        "residual"
+      ],
+      "properties": {
+        "planned_cost": {"type": ["number", "null"]},
+        "optimism": {"type": ["number", "null"]},
+        "curvature": {"type": ["number", "null"]},
+        "first_order": {"type": ["number", "null"]},
+        "bias": {"type": ["number", "null"]},
+        "bias_upper": {"type": ["number", "null"]},
+        "direction": {"enum": ["optimistic", "pessimistic", "unbiased", "unknown"]},
+        "corrected_cost": {"type": ["number", "null"]},
+        "unseen": {"type": ["integer", "null"]},
+        "free": {"type": "integer"},
+        "residual": {"type": ["number", "null"]}
+      }
+    },
+    "selection": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["idle_cost", "steps"],
+      "properties": {
+        "idle_cost": {"type": ["number", "null"]},
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["lever", "task_cost", "regret_bound", "regret_status"],
+            "properties": {
+              "lever": {"type": "string"},
+              "task_cost": {"type": ["number", "null"]},
+              "regret_bound": {"type": ["number", "null"]},
+              "regret_status": {"$ref": "#/$defs/regret_status"}
+            }
+          }
+        }
+      }
+    },
+    "driver": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "forecast"],
+      "properties": {
+        "name": {"type": "string"},
+        "forecast": {"$ref": "#/$defs/numbers"}
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["weights", "amount", "period", "start"],
+      "properties": {
+        "weights": {"$ref": "#/$defs/numbers"},
+        "amount": {"type": ["number", "null"]},
+        "period": {"type": "integer"},
+        "start": {"type": ["number", "null"]}
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["data_sha256", "chc_version", "n_rows", "columns", "x64", "seed", "frequency"],
+      "properties": {
+        "data_sha256": {"type": "string"},
+        "chc_version": {"type": "string"},
+        "n_rows": {"type": "integer"},
+        "columns": {"$ref": "#/$defs/strings"},
+        "x64": {"type": "boolean"},
+        "seed": {"type": ["integer", "null"]},
+        "frequency": {"type": ["string", "number", "null"]}
+      }
+    },
+    "run": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": [
+        "x64",
+        "backend",
+        "device_kind",
+        "fit_dtype",
+        "solve_dtype",
+        "solver_status",
+        "solver_iterations",
+        "seed",
+        "integrator",
+        "versions",
+        "folds",
+        "degree",
+        "channel_degree",
+        "nuisance_degree",
+        "ridge",
+        "steps",
+        "tolerance",
+        "hold_constraints",
+        "max_levers",
+        "clusters",
+        "nuisance_knots",
+        "radius"
+      ],
+      "properties": {
+        "x64": {"type": "boolean"},
+        "backend": {"type": "string"},
+        "device_kind": {"type": "string"},
+        "fit_dtype": {"type": "string"},
+        "solve_dtype": {"type": ["string", "null"]},
+        "solver_status": {"$ref": "#/$defs/solver_status"},
+        "solver_iterations": {"type": ["integer", "null"]},
+        "seed": {"type": "integer"},
+        "integrator": {"enum": ["euler", "rk4"]},
+        "versions": {
+          "type": "object",
+          "description": "Each distribution's version, keyed by its name.",
+          "additionalProperties": {"type": "string"}
+        },
+        "folds": {"type": "integer"},
+        "degree": {"type": "integer"},
+        "channel_degree": {"type": "integer"},
+        "nuisance_degree": {"type": "integer"},
+        "ridge": {"type": "number"},
+        "steps": {"type": "integer"},
+        "tolerance": {"type": ["number", "null"]},
+        "hold_constraints": {"type": "boolean"},
+        "max_levers": {"type": ["integer", "null"]},
+        "clusters": {"type": ["string", "null"]},
+        "nuisance_knots": {"$ref": "#/$defs/knots"},
+        "radius": {"enum": ["absolute", "relative", null]}
+      }
+    },
+    "logger_check": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": [
+        "levers",
+        "given",
+        "columns",
+        "statistic",
+        "p_value",
+        "partial_correlation",
+        "detectable",
+        "clusters"
+      ],
+      "properties": {
+        "levers": {"$ref": "#/$defs/strings"},
+        "given": {"$ref": "#/$defs/strings"},
+        "columns": {"$ref": "#/$defs/strings"},
+        "statistic": {"type": ["number", "null"]},
+        "p_value": {"type": ["number", "null"]},
+        "partial_correlation": {"type": "array", "items": {"$ref": "#/$defs/numbers"}},
+        "detectable": {"type": "array", "items": {"$ref": "#/$defs/numbers"}},
+        "clusters": {"type": "integer"}
+      }
+    },
+    "dither_check": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["dither", "status", "share", "relevance", "contrast"],
+      "properties": {
+        "dither": {"$ref": "#/$defs/strings"},
+        "status": {"enum": ["tested", "void"]},
+        "share": {"type": ["number", "null"]},
+        "relevance": {"$ref": "#/$defs/numbers"},
+        "contrast": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["cost", "cost_error", "noise", "p_value", "unseen"],
+          "properties": {
+            "cost": {"type": ["number", "null"]},
+            "cost_error": {"type": ["number", "null"]},
+            "noise": {"type": ["number", "null"]},
+            "p_value": {"type": ["number", "null"]},
+            "unseen": {"type": "integer"}
+          }
+        }
+      }
+    },
+    "inputs": {
+      "type": ["object", "null"],
+      "description": "prescribe's arguments that move the result; null if it did not build it.",
+      "additionalProperties": false,
+      "required": [
+        "panel_sha256",
+        "panel_sorted_sha256",
+        "panel_cluster",
+        "levers",
+        "target",
+        "horizon",
+        "adjustment",
+        "constraints",
+        "hold_constraints",
+        "budgets",
+        "max_levers",
+        "known",
+        "dt",
+        "gamma",
+        "radius",
+        "tolerance",
+        "x0",
+        "folds",
+        "seed",
+        "integrator",
+        "drivers",
+        "neighbours",
+        "clusters",
+        "nuisance_knots",
+        "tube_actions",
+        "dither",
+        "planned_cost_bias",
+        "barrier_drift_error",
+        "inner"
+      ],
+      "properties": {
+        "panel_sha256": {"type": "string"},
+        "panel_sorted_sha256": {"type": "string"},
+        "panel_cluster": {"type": ["string", "null"]},
+        "levers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "lo", "hi", "unit_cost", "cap_per_step"],
+            "properties": {
+              "name": {"type": "string"},
+              "lo": {"$ref": "#/$defs/setting"},
+              "hi": {"$ref": "#/$defs/setting"},
+              "unit_cost": {"type": "number"},
+              "cap_per_step": {"$ref": "#/$defs/setting_or_null"}
+            }
+          }
+        },
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "value", "weight"],
+          "properties": {
+            "name": {"type": "string"},
+            "value": {"type": ["number", "array"], "items": {"type": "number"}},
+            "weight": {"type": "number"}
+          }
+        },
+        "horizon": {"type": "integer"},
+        "adjustment": {
+          "oneOf": [{"$ref": "#/$defs/graph_adjustment"}, {"$ref": "#/$defs/asserted_adjustment"}]
+        },
+        "constraints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["state", "lo", "hi"],
+            "properties": {
+              "state": {"type": "string"},
+              "lo": {"$ref": "#/$defs/setting_or_null"},
+              "hi": {"$ref": "#/$defs/setting_or_null"}
+            }
+          }
+        },
+        "hold_constraints": {"type": "boolean"},
+        "budgets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["weights", "amount", "period", "start"],
+            "properties": {
+              "weights": {"$ref": "#/$defs/numbers"},
+              "amount": {"$ref": "#/$defs/setting"},
+              "period": {"type": "integer"},
+              "start": {"$ref": "#/$defs/setting"}
+            }
+          }
+        },
+        "max_levers": {"type": ["integer", "null"]},
+        "known": {
+          "type": ["string", "null"],
+          "description": "The sha256 of the known model's arrays, structure and code."
+        },
+        "dt": {"$ref": "#/$defs/setting"},
+        "gamma": {"$ref": "#/$defs/setting"},
+        "radius": {"enum": ["auto", "absolute", "relative"]},
+        "tolerance": {"$ref": "#/$defs/setting_or_null"},
+        "x0": {"type": ["array", "null"], "items": {"type": "number"}},
+        "folds": {"type": "integer"},
+        "seed": {"type": "integer"},
+        "integrator": {"enum": ["euler", "rk4", null]},
+        "drivers": {"type": "array", "items": {"$ref": "#/$defs/driver"}},
+        "neighbours": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["column"],
+              "properties": {"column": {"type": "string"}}
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["units"],
+              "properties": {
+                "units": {
+                  "type": "array",
+                  "description": "One [unit, [neighbour, ...]] pair per unit.",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "oneOf": [
+                        {"$ref": "#/$defs/label"},
+                        {"type": "array", "items": {"$ref": "#/$defs/label"}}
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "clusters": {"type": ["string", "null"]},
+        "nuisance_knots": {"$ref": "#/$defs/knots"},
+        "tube_actions": {"enum": ["box", "plan"]},
+        "dither": {"type": ["string", "array", "null"], "items": {"type": "string"}},
+        "planned_cost_bias": {"type": "boolean"},
+        "barrier_drift_error": {"type": "boolean"},
+        "inner": {"enum": ["diagonal", "newton", "orthant"]}
+      }
+    },
+    "graph_adjustment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "nodes", "edges", "latent", "lags"],
+      "properties": {
+        "kind": {"enum": ["graph"]},
+        "nodes": {"$ref": "#/$defs/strings"},
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["parent", "child", "source", "test", "p_value"],
+            "properties": {
+              "parent": {"type": "string"},
+              "child": {"type": "string"},
+              "source": {"enum": ["asserted", "discovered", "mechanism"]},
+              "test": {"type": ["string", "null"]},
+              "p_value": {"$ref": "#/$defs/setting_or_null"}
+            }
+          }
+        },
+        "latent": {"$ref": "#/$defs/strings"},
+        "lags": {"type": ["integer", "null"]}
+      }
+    },
+    "asserted_adjustment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "covariates"],
+      "properties": {
+        "kind": {"enum": ["asserted"]},
+        "covariates": {"$ref": "#/$defs/strings"}
+      }
+    },
+    "solver_status": {"enum": ["converged", "max_iterations", "no_progress", "infeasible", null]},
+    "diagnostic_status": {"enum": ["within", "beyond", "not_finite", "not_evaluated", null]},
+    "regret_status": {"enum": ["certified", "diagnostic", "refused", null]},
+    "knots": {
+      "description": "A count of spline knots, \"auto\", or null for a polynomial alone.",
+      "oneOf": [{"type": ["integer", "null"]}, {"enum": ["auto"]}]
+    },
+    "setting": {
+      "description": "A number as inputs holds it: an infinite one as text.",
+      "oneOf": [{"type": "number"}, {"enum": ["inf", "-inf"]}]
+    },
+    "setting_or_null": {
+      "description": "A setting, or null where it was not given.",
+      "oneOf": [{"type": ["number", "null"]}, {"enum": ["inf", "-inf"]}]
+    },
+    "label": {
+      "description": "A unit's or a period's label: a number, or text (a date in ISO 8601).",
+      "type": ["number", "string"]
+    },
+    "strings": {"type": "array", "items": {"type": "string"}},
+    "numbers": {
+      "description": "Numbers, each null where it is not finite.",
+      "type": "array",
+      "items": {"type": ["number", "null"]}
+    }
+  }
+}

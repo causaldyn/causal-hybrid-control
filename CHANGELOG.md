@@ -38,6 +38,43 @@ experimental may change in any minor release (`docs/api/index.md`).
   in units a hundred times the first's. `validation/dither_unmoved.mac` extends
   `dither_covariance.mac`'s closed form to a prior of deficient rank: the Schur complement's limit
   and two optima at 40 digits (ADR 0176).
+- **`Prescription.report()` prints the claims.** A "Claims" section, before the provenance, gives
+  one line for each certificate the prescription carries: the decision's, the plan's error tube, the
+  barrier audit a plan held under its constraints keeps, the logger check and the dither check,
+  where each is present. A line says the claim's `decision_use`, why where it is refused, and the
+  premises not checked, a tested one with its p-value. `explain()` keeps its meaning. No number
+  moves.
+- **`SKILL.md`, an Agent Skill for one decision**, also on the site as "The skill, step by step".
+  Its blocks run in order: read the panel, state the graph, `prescribe`, read both certificate
+  axes, evaluate from later logs, and write the record, which replays. Each step ends in the
+  library's own check, and one gate reads "usable for a decision": no claim of the certificates
+  the prescription carries refused, the descent converged, and the run in double precision. The
+  report is `Prescription.to_json()`; where a step raises `PanelError`, `DecisionError` or
+  `InfeasibleEvaluation`, it is a refusal with no schedule, the step, the exception's type and its
+  words. `tests/test_skill.py` runs the blocks on a stand-in and sets seven refusals against the
+  library's own verdicts. No public name and no record field moves.
+- **`docs/schema/decision-record-v3.schema.json`**, the record `to_json` writes at schema version
+  3, and the skill's refusal, in JSON Schema 2020-12. A test checks every record of the record
+  suite against it: each conforms, and each key it declares is held by one of them.
+
+### Documentation
+
+- **The Scopes table of "Certificates" is written from the claims.** Each row is one of the 16
+  classes with a `claim()` read, from its `ClaimForm`: what it bounds, on what object, each premise
+  with what it says, and the files the argument rests on. `scripts/claims_table.py` writes it, and
+  a test fails when it is stale. The forms gain what the hand-written rows said and they lacked:
+  `gamma_star` in `SafetyCertificate`'s, the integrator's map and the 0.95 noise level in
+  `CausalPlan`'s, the canonical adjustment set and the first-order field error in
+  `DecisionCertificate`'s (a premise `field_error`, assumed), the closed loops `ExitProbability`
+  reads, and the arguments the gate, split conformal and the evaluation rest on. A basis also names
+  the fuzzer and the tests that measure a coverage, and `PlanRegretBound`'s names
+  `proofs/constrained_plan_regret.v`, which its docstring now cites. The LQ regret, the
+  interference regret and the delay margin, which have no claim, keep their rows as a list under
+  the table.
+- **Every certificate has a claim or a reason.** A test reads the syntax tree of the stable and
+  evolving modules: each public `*Certificate` class and `*_certificate` function has a `claim()`
+  read, through the class it returns for a function, or an entry with its reason in
+  `UNREGISTERED` (`tests/test_claim_registry.py`), 24 of them and one for the research tier.
 
 ### Documentation
 
