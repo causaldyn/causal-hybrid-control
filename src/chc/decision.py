@@ -36,7 +36,7 @@ import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from importlib import metadata
-from typing import Any, Literal, get_args
+from typing import Any, ClassVar, Literal, get_args
 
 import equinox as eqx
 import jax
@@ -83,6 +83,7 @@ from chc._decision.tube import (
     _step_noise,
 )
 from chc.causal import _polynomial_features
+from chc.claim import REJECTION_LEVEL, Claim, ClaimForm
 from chc.control import LinearConstraint, SolverStatus
 from chc.cost import QuadraticCost, total_cost
 from chc.dynamics import (
@@ -857,6 +858,110 @@ class DecisionCertificate:
     # audited. *Experimental.*
     barrier_drift_error: float | None = None
 
+    _claim_form: ClassVar[ClaimForm] = ClaimForm(
+        what=(
+            "the prefix of the plan that the error tube and the barrier both certify, on a "
+            "channel the graph identifies (trustworthy_steps)"
+        ),
+        object="realisation",
+        premises=(
+            (
+                "identified",
+                "the adjustment set, Perkovic et al.'s canonical one, identifies the levers' "
+                "channel in the graph given; a lever the log never moves is held at its logged "
+                "level, not identified",
+            ),
+            ("graph", "the graph given is the plant's"),
+            (
+                "persistence",
+                "the channel's residual does not persist within units, so the channel's error "
+                "covers its bias",
+            ),
+            (
+                "field_error",
+                "the field's error is within its first-order standard error, read at Student's t "
+                "at the box's vertex where it is largest and at the state each planned step "
+                "starts from, as an error independent of the noise",
+            ),
+            (
+                "rate",
+                "the tube's rate bounds the field's slope in the state wherever the plan goes: it "
+                "does at every state (global), where the fitted slope at each planned action "
+                "carries the tube, and is read at the start alone otherwise (local)",
+            ),
+            (
+                "noise",
+                "the plan's one-step error on the log is the plant's noise, Gaussian and AR(1) "
+                "from step to step, which the tube holds with probability 0.95 at each step",
+            ),
+            (
+                "radius",
+                "where a barrier was audited, the plant's channel is within the radius of the "
+                "fitted one, by default an absolute radius under a sensitivity model of the "
+                "channel read at each step's state, and its drift is the fitted one's or within "
+                "barrier_drift_error of it",
+            ),
+        ),
+        basis=(
+            "proofs/lipschitz_rollout.v",
+            "validation/rk4_rollout.mac",
+            "validation/predictive_tube.mac",
+            "validation/exact_tube.mac",
+            "validation/tube_level.mac",
+            "proofs/barrier_feasibility.v",
+            "proofs/mathcomp/barrier_feasibility_lift.v",
+            "fuzz/fuzz_graph.py",
+            "tests/test_predictive_tube.py",
+            "tests/test_exact_tube.py",
+        ),
+    )
+
+    def claim(self) -> Claim:
+        """The certificate as one :class:`chc.claim.Claim`. *Experimental.*"""
+        refusals = []
+        if self.identification == "not_identified":
+            refusals.append("the graph does not identify the levers' channel")
+        if self.certificate_status == "not_evaluated":
+            refusals.append("no error model gave the plan a tube")
+        elif self.certificate_status == "no_tolerance":
+            refusals.append("the tube was read against an infinite tolerance, which bounds nothing")
+        if self.estimability == "not_estimable":
+            refusals.append("the log does not determine the plan's predicted path")
+        persistence = self.noise_persistence_p
+        read = persistence is not None and not math.isnan(persistence)
+        if read and persistence <= REJECTION_LEVEL:
+            refusals.append(f"the channel's residual persists within units, p = {persistence:.3g}")
+        if not refusals and self.trustworthy_steps == 0:
+            refusals.append("no step of the plan is certified")
+        return self._claim_form.fill(
+            {
+                "identified": "checked" if self.identification == "identified" else "assumed",
+                "graph": "assumed",
+                "persistence": "tested" if read else "assumed",
+                "field_error": "assumed",
+                "rate": "checked" if self.tube_rate == "global" else "assumed",
+                "noise": "assumed",
+                "radius": "assumed",
+            },
+            evidence={} if persistence is None else {"persistence": persistence},
+            scope={
+                "states": None
+                if self.tube_autoregression is None
+                else len(self.tube_autoregression),
+                "steps": self.trustworthy_steps,
+                "tube_steps": self.certified_horizon,
+                "barrier_steps": self.barrier_certified_steps,
+            },
+            level=_TUBE_COVERAGE,
+            errors={
+                "channel_error": ("statistical", self.channel_error),
+                "tube_noise": ("statistical", self.tube_noise),
+                "regret_bound": ("numerical", self.regret_bound),
+                "barrier_drift_error": ("model", self.barrier_drift_error),
+            },
+            refusals=refusals,
+        )
+
     @property
     def stationarity_status(self) -> DiagnosticStatus | None:
         """How ``stationarity`` reads against its tolerance (:data:`chc.plan.DiagnosticStatus`);
@@ -1006,6 +1111,19 @@ class DitherCheck:
     covariance over the logs rejected 0.045. The second cost is the price of the check's margin on
     its size.
 
+    A weak draw does not lift the check's size; it drops it far below the level
+    (``validation/dither_check_size.py``). On the plant above at ``c = 0``, ``d = sg = 1``, 100
+    units over 5 transitions, with the draw logged as ``s eta``, the check rejected at 5 % 0.025,
+    0.0205, 0.0005, 0.001, 0.001 and 0.001 of 2,000 logs at ``s`` = 1, 0.3, 0.1, 0.03, 0.01 and
+    0.001 (Monte Carlo standard errors 0.0035, 0.0032, 0.0005 and 0.0007 for the last three). The
+    refusal for a draw without rank admits every ``s > 0``: a relevance is a correlation, and a
+    draw the logger never used reads the sample's own, a median of 0.042 at ``s = 0.001``. A draw
+    of zeros, ``s = 0``, was refused on 1,966 of the 2,000 logs; on the other 34 the spline
+    nuisance's first stage read it as relevant, and none was rejected. On the same logs the
+    Anderson-Rubin test of ``ivmodels`` 0.10.0, the draw its instrument and the state exogenous,
+    rejected the channel the logs' least squares adjust for on 0.0045 of them at ``s = 1`` and on
+    0.0365 to 0.0415 at each weaker ``s``, and the true channel on 0.0395 to 0.040 at every ``s``.
+
     ``"void"``: the logger read nothing but the states and its draw, and the plan's fit conditions
     on the states alone: the levers are, to rounding, the nuisances' polynomial of the states plus
     a linear map of the draw. The two fits then draw the channel from one variation, the draw's,
@@ -1028,6 +1146,59 @@ class DitherCheck:
     # weakest
     relevance: tuple[float, ...]
     instrumented: CausalDynamicsFit = field(repr=False, compare=False)
+
+    _claim_form: ClassVar[ClaimForm] = ClaimForm(
+        what=(
+            "how far the channel the plan was made on is from the one the logged draw "
+            "instruments, priced in the plan's regret"
+        ),
+        object="estimate",
+        premises=(
+            (
+                "graph_and_class",
+                "the graph and the model's class are right, so the two fits estimate one channel",
+            ),
+            (
+                "draw",
+                "the logged draw moves the levers apart from anything the plant reads, and no "
+                "confounder reaches it",
+            ),
+            ("moved", "the log's actions moved every direction of the channel the regret weighs"),
+        ),
+        basis=(
+            "validation/confounded_log_equivalence.mac",
+            "validation/dither_hausman.mac",
+            "validation/dither_persistence.mac",
+        ),
+    )
+
+    def claim(self) -> Claim:
+        """The check as one :class:`chc.claim.Claim`. *Experimental.*"""
+        contrast = self.contrast
+        if contrast is None:
+            return self._claim_form.fill(
+                {"graph_and_class": "assumed", "draw": "assumed", "moved": "assumed"},
+                refusals=["void: the two fits draw the channel from one variation"],
+            )
+        refusals = []
+        if math.isnan(contrast.p_value):
+            refusals.append("the contrast read no p-value")
+        elif contrast.p_value <= REJECTION_LEVEL:
+            refusals.append(f"the contrast rejects the plan's channel, p = {contrast.p_value:.3g}")
+        return self._claim_form.fill(
+            {
+                "graph_and_class": "tested",
+                "draw": "assumed",
+                "moved": "checked" if contrast.unseen == 0 else "assumed",
+            },
+            evidence={"graph_and_class": contrast.p_value},
+            scope={"unseen": contrast.unseen},
+            errors={
+                "cost": ("model", contrast.cost),
+                "cost_error": ("statistical", contrast.cost_error),
+            },
+            refusals=refusals,
+        )
 
 
 @dataclass(frozen=True)
@@ -1687,7 +1858,8 @@ class Prescription:
         return "\n".join(lines)
 
     def report(self) -> str:
-        """A Markdown summary: the decision, both certificate axes, and the provenance.
+        """A Markdown summary: the decision, both certificate axes, each certificate read as one
+        claim (:mod:`chc.claim`, experimental), and the provenance.
 
         Text only, from string templates. No plotting dependency, so the output is deterministic
         and can be asserted on in a test rather than eyeballed.
@@ -1790,6 +1962,7 @@ class Prescription:
                 else ""
             ),
             "",
+            *self._claim_lines(),
             "## Provenance",
             "",
             f"- data sha256: `{self.provenance.data_sha256[:16]}...`",
@@ -2273,6 +2446,37 @@ class Prescription:
             f"tube at step {step} spreads over logs by {spreads[step]:.3g} about its mean, 0.95 or "
             "more: a report, not a guarantee per log"
         ]
+
+    def _claim_lines(self) -> list[str]:
+        """Each certificate the prescription carries, read as one claim: what it may do for the
+        decision, why where it is refused, and the premises it did not check, a tested one with
+        its p-value."""
+        plan = self.plan
+        labels = ("decision", "plan's tube", "barrier audit", "logger check", "dither check")
+        safety = None if plan is None else plan.safety
+        carried = (self.certificate, plan, safety, self.logger_check, self.dither_check)
+        lines = [
+            "## Claims",
+            "",
+            "Each certificate read as one claim (experimental, ADR 0175): what it may do for the "
+            "decision, and the premises it did not check on this data.",
+            "",
+        ]
+        for label, carrier in zip(labels, carried, strict=True):
+            if carrier is None:
+                continue
+            claim = carrier.claim()
+            use = claim.decision_use
+            if claim.refusals:
+                use += " (" + "; ".join(claim.refusals) + ")"
+            unchecked = ", ".join(
+                f"`{p.name}`" + ("" if p.evidence is None else f" (p = {p.evidence:.3g})")
+                for p in claim.premises
+                if p.status != "checked"
+            )
+            line = f"- {label} (`{type(carrier).__name__}`): **{use}**"
+            lines.append(line + (f"; unchecked: {unchecked}" if unchecked else ""))
+        return [*lines, ""]
 
     def _dither_lines(self) -> list[str]:
         check = self.dither_check

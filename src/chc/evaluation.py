@@ -57,12 +57,15 @@ A deterministic plan has no density, so the weights evaluate it smoothed, ``N(K 
 and smoothing moves its average cost by exactly ``tau^2 beta``, ``beta = tr(R + B' P B)`` (over a
 horizon, ``sum_t tr(R + B' P_{t+1} B)``): up for a positive semidefinite cost, either way for one
 that is not, such as a reward written as a cost. The value reported is the deployed plan's: the
-model's ``tau^2 beta_hat`` is subtracted, and because its error ``tau^2 (beta - beta_hat)`` is
-first order in the model's, its size is also added to the interval, times ``model_error``. The
-report names it, and its size as a share of the weighted estimate. A randomised plan -- one that
-carries its dither into deployment -- is evaluated as it is, and nothing is subtracted. The
-smoothing is chosen against the cost by predicted mean squared error; to design a logger, sweep its
-covariance through :func:`certify_evaluation`, which is cheap and reads no data.
+model's ``tau^2 beta_hat`` is subtracted, and because its error ``tau^2 (beta - beta_hat)`` is first
+order in the model's, its size is also added to the interval, times ``model_error``. The report
+names it, and its size as a share of the weighted estimate. A randomised plan -- one that carries
+its dither into deployment -- is evaluated as it is, and nothing is subtracted. The smoothing is the
+kernel relaxation of a deterministic policy (Kallus and Zhou, AISTATS 2018), carried into doubly
+robust estimation over a horizon by Kallus and Uehara (arXiv:2006.03900, 2020), with a Gaussian
+kernel of bandwidth ``tau``; for this class its bias is the exact ``tau^2 beta``, not an order in
+the bandwidth. The smoothing is chosen against the cost by predicted mean squared error; to design a
+logger, sweep its covariance through :func:`certify_evaluation`, which is cheap and reads no data.
 
 Scope: every number here is exact for ``x' = a x + b u + offset + w`` and an affine plan, and no
 more. A fitted CHC plant enters linearised; a receding-horizon LQ controller whose constraints do
@@ -86,13 +89,14 @@ import logging
 import math
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal, TypeVar, get_args
+from typing import Any, ClassVar, Literal, TypeVar, get_args
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.linalg import solve_discrete_lyapunov
 from scipy.stats import t as student
 
+from chc.claim import REJECTION_LEVEL, Claim, ClaimForm
 from chc.cost import QuadraticCost
 from chc.frames import _real_numbers
 from chc.independence import GcmTest
@@ -352,6 +356,38 @@ class EvaluationCertificate:
     certified_horizon: int | None = None  # "pdis": the longest h min_effective episodes still hold
     escape_horizon: int | None = None  # "pdis": the first h whose second moment is infinite
 
+    _claim_form: ClassVar[ClaimForm] = ClaimForm(
+        what=(
+            "whether logs of this size can evaluate the plan: every weight's variance finite, read "
+            "in closed form, and enough effective samples, before any cost is read"
+        ),
+        object="population",
+        premises=(
+            (
+                "model",
+                "the plant is linear-Gaussian and the logger and the plan affine policies, as "
+                "fitted",
+            ),
+            ("weights", "the weights' second moment is finite, with enough effective samples"),
+            (
+                "fourth_moment",
+                "the weights' fourth moment is finite, so the interval is consistent",
+            ),
+        ),
+    )
+
+    def claim(self) -> Claim:
+        """The certificate as one :class:`chc.claim.Claim`. *Experimental.*"""
+        refusals = [] if self.certified else [self.reason]
+        if not self.ci_reliable:
+            refusals.append("the weights' fourth moment is infinite")
+        return self._claim_form.fill(
+            {"model": "assumed", "weights": "checked", "fourth_moment": "checked"},
+            scope={"samples": self.samples, "steps": self.certified_horizon},
+            errors={"log_second_moment": ("statistical", self.log_second_moment)},
+            refusals=refusals,
+        )
+
 
 @dataclass(frozen=True)
 class PlanEvaluation:
@@ -411,6 +447,43 @@ class PlanEvaluation:
     # How the evaluation was asked for: the entry point and its keywords, as plain JSON values,
     # which :meth:`to_json` writes; None on an evaluation neither entry point built.
     _settings: dict[str, Any] | None = field(default=None, repr=False, compare=False)
+
+    _claim_form: ClassVar[ClaimForm] = ClaimForm(
+        what="the plan's expected cost, in an interval at the stated level",
+        object="population",
+        premises=(
+            ("model", "the model the weights and the correction read is the plant's"),
+            ("weights", "logs of this size can evaluate the plan (EvaluationCertificate)"),
+            ("logger", "the logs' actions read the plan's state and a randomisation of their own"),
+        ),
+    )
+
+    def claim(self) -> Claim:
+        """The evaluation as one :class:`chc.claim.Claim`. *Experimental.*"""
+        certificate, check = self.certificate, self.logger_check
+        refusals = [] if certificate.certified else [certificate.reason]
+        p_value = None if check is None else float(check.test.p_value)
+        read = p_value is not None and not math.isnan(p_value)
+        if read and p_value <= REJECTION_LEVEL:
+            refusals.append(f"the logger check rejects, p = {p_value:.3g}")
+        settings = self._settings or {}
+        low, high = self.interval
+        return self._claim_form.fill(
+            {
+                "model": "assumed",
+                "weights": "checked",
+                "logger": "tested" if read else "assumed",
+            },
+            evidence={} if p_value is None else {"logger": p_value},
+            scope={"samples": certificate.samples},
+            level=_LEVEL,
+            errors={
+                "half_width": ("statistical", 0.5 * (high - low)),
+                "model_correction": ("model", abs(self.model_correction)),
+            },
+            data_digest=settings.get("panel_sha256") or settings.get("logs_sha256"),
+            refusals=refusals,
+        )
 
     def to_json(self) -> dict[str, Any]:
         """The evaluation as plain JSON-safe values, beside a decision record. *Experimental.*
@@ -583,6 +656,48 @@ class LoggerCheck:
     given: tuple[str, ...]  # what the levers and ``columns`` were regressed on
     columns: tuple[str, ...]  # the arrays' columns; a column one period back is ``name[t-1]``
     test: GcmTest
+
+    _claim_form: ClassVar[ClaimForm] = ClaimForm(
+        what=(
+            "whether the logs' actions read the given columns and a randomisation of their own "
+            "alone"
+        ),
+        object="population",
+        premises=(
+            ("reads_given", "the levers read nothing but given and a draw of their own"),
+            (
+                "fresh_confounder",
+                "no confounder the log does not hold, drawn afresh each period and Gaussian, "
+                "moves both the levers and the plant",
+            ),
+        ),
+        basis=("validation/confounded_log_equivalence.mac",),
+    )
+
+    def claim(self) -> Claim:
+        """The check as one :class:`chc.claim.Claim`. *Experimental.*
+
+        Its error part is the largest partial correlation a pair could have shown: what a pass
+        does not rule out."""
+        p_value = float(self.test.p_value)
+        refusals = []
+        if math.isnan(p_value):
+            refusals.append("no pair was left to test")
+        elif p_value <= REJECTION_LEVEL:
+            refusals.append(f"the levers read more than given, p = {p_value:.3g}")
+        detectable = np.asarray(self.test.detectable, dtype=np.float64)
+        return self._claim_form.fill(
+            {"reads_given": "tested", "fresh_confounder": "assumed"},
+            evidence={"reads_given": p_value},
+            scope={"clusters": int(self.test.clusters)},
+            errors={
+                "detectable": (
+                    "statistical",
+                    float(np.max(detectable)) if detectable.size else None,
+                )
+            },
+            refusals=refusals,
+        )
 
 
 def _logger_check_json(check: LoggerCheck) -> dict[str, Any]:

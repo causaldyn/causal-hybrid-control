@@ -625,7 +625,10 @@ def test_burr_xii_keeps_its_value_and_slope_where_z_to_the_c_is_past_a_double() 
 @given(
     family=st.sampled_from([*BOUNDED, Logarithmic(2.0), Power(2.0, 0.6), Ricker(2.0)]),
     currency=st.floats(min_value=1e-3, max_value=1e3),
-    share=st.floats(min_value=0.0, max_value=10.0),
+    # Zero, or a spend that stays a normal float in either currency: XLA on CPU flushes a
+    # subnormal to zero, so a spend near 2.2e-308 reads as no spend in one currency and not in the
+    # other, and a power below 1 has an infinite slope there.
+    share=st.one_of(st.just(0.0), st.floats(min_value=1e-300, max_value=10.0)),
 )
 def test_a_change_of_currency_moves_the_scale_and_nothing_else(
     family: Response, currency: float, share: float

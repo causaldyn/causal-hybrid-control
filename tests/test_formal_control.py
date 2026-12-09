@@ -116,7 +116,15 @@ FORMAL_LINKS = {
         "tests": ("test_planned_cost_bias_is_the_expansion_of_the_replanned_gap",),
     },
     "chc.plan.PlanRegretBound": {
-        "cites": ("constrained_plan_regret.mac",),
+        "cites": ("constrained_plan_regret.mac", "constrained_plan_regret.v"),
+        "lemmas": (
+            "strong_convexity_turns_a_gain_bound_into_a_regret_bound",
+            "the_box_only_tightens_the_bound",
+            "the_box_separates_into_per_lever_terms",
+            "a_separable_bound_is_a_regret_bound",
+            "the_frank_wolfe_gap_bounds_the_gain",
+            "the_constrained_gap_vanishes_at_a_clipped_optimum",
+        ),
         "via": "plan_regret_bound",
         "tests": (
             "test_plan_regret_bound_orders_its_three_numbers",
@@ -863,21 +871,26 @@ def test_euler_noise_tube_is_the_double_sum_on_its_own_step_matrices() -> None:
 
 
 def _sharp_worst_case(outcomes: np.ndarray, gamma: float) -> float:
-    """``max (1/n) sum w_i y_i`` over ``w_i in [1/Gamma, Gamma]`` with ``mean(w) = 1``, by HiGHS."""
+    """``max (1/n) sum w_i y_i`` over ``w_i in [1/Gamma, Gamma]`` with ``mean(w) = 1``, by HiGHS.
+
+    The program is solved in ``v = (w - 1) / (Gamma - 1/Gamma)``, a box of width 1 whatever Gamma:
+    in ``w`` the box is ``Gamma - 1/Gamma`` wide, under HiGHS's feasibility floor of 1e-10 as Gamma
+    nears 1, where HiGHS read the program infeasible (Gamma = 1 + 1.3e-11) or the gap 5x too large
+    (1 + 3e-8). The value is the mean plus the width times the scaled program's."""
     n = outcomes.size
+    mean = float(np.mean(outcomes))
+    width = gamma - 1.0 / gamma
+    if width == 0.0:
+        return mean
     found = linprog(
         -outcomes / n,
         A_eq=np.ones((1, n)),
-        b_eq=[float(n)],
-        bounds=[(1.0 / gamma, gamma)] * n,
+        b_eq=[0.0],
+        bounds=[((1.0 / gamma - 1.0) / width, (gamma - 1.0) / width)] * n,
         method="highs",
-        # HiGHS's default feasibility tolerance, 1e-7, is wider than the box at Gamma = 1 + 3e-8,
-        # where it read the gap 5x too large or the program infeasible. At 1e-10, HiGHS's floor,
-        # a weight's slack moves the mean by under 1e-9 for outcomes this size.
-        options={"primal_feasibility_tolerance": 1e-10, "dual_feasibility_tolerance": 1e-10},
     )
     assert found.status == 0
-    return -float(found.fun)
+    return mean - width * float(found.fun)
 
 
 def _tails(outcomes: np.ndarray, gamma: float) -> tuple[float, float]:
@@ -929,6 +942,7 @@ def test_msm_inflation_is_nonnegative_tight_and_monotone(gap, low, high) -> None
 )
 @example(n=2, low=1.0000000298023224, high=2.0, nominal=0.0, seed=0)
 @example(n=4, low=1.0000000298023224, high=2.0, nominal=0.0, seed=0)
+@example(n=8, low=1.5, high=1.0000000000131877, nominal=0.0, seed=0)
 def test_robust_radius_is_the_linear_program_and_grows_with_gamma(
     n, low, high, nominal, seed
 ) -> None:

@@ -53,7 +53,7 @@ import logging
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import ClassVar, Literal
 
 import equinox as eqx
 import jax
@@ -65,6 +65,7 @@ from numpy.typing import ArrayLike, NDArray
 from scipy import linalg, optimize, stats
 
 from chc.barrier import barrier_gamma_star
+from chc.claim import REJECTION_LEVEL, Claim, ClaimForm
 from chc.frames import _real_numbers
 from chc.response import Channel
 from chc.uncertainty import _chi_square_mixture_survival
@@ -214,6 +215,45 @@ class LiftFit:
     # with ar_estimate="median_unbiased", the AR(1) coefficient's exact equal-tailed interval at
     # `level`, an end at -0.99 or 0.99 open on that side; None otherwise
     ar_interval: tuple[float, float] | None = None
+
+    _claim_form: ClassVar[ClaimForm] = ClaimForm(
+        what="each parameter of the channel fitted to the lift tests' gaps, in an interval",
+        object="estimate",
+        premises=(
+            ("family", "the channel's response is of the template's families"),
+            ("randomised", "each test's groups share everything but the channel's spend"),
+            (
+                "serial",
+                "the gap's noise is independent across periods, or AR(1) where the fit read it so",
+            ),
+        ),
+    )
+
+    def claim(self) -> Claim:
+        """The fit as one :class:`chc.claim.Claim`, each parameter's interval's half-width an
+        error part. *Experimental.*"""
+        serial = self.serial_p_value
+        read = serial is not None and not math.isnan(serial)
+        refusals = []
+        if read and serial <= REJECTION_LEVEL:
+            refusals.append(
+                f"the gaps' residuals correlate from period to period, p = {serial:.3g}"
+            )
+        intervals = {name: self.interval(name) for name in self.parameters}
+        return self._claim_form.fill(
+            {
+                "family": "assumed",
+                "randomised": "assumed",
+                "serial": "tested" if read else "assumed",
+            },
+            evidence={} if serial is None else {"serial": serial},
+            scope={"adstock_low": self.tested_adstock[0], "adstock_high": self.tested_adstock[1]},
+            level=self.level,
+            errors={
+                name: ("statistical", 0.5 * (high - low)) for name, (low, high) in intervals.items()
+            },
+            refusals=refusals,
+        )
 
     def interval(self, parameter: str) -> tuple[float, float]:
         """``parameter``'s interval, by its name in :attr:`parameters`."""

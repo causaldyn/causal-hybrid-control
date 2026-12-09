@@ -24,7 +24,7 @@ import operator
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import Any, Literal, cast
+from typing import Any, ClassVar, Literal, cast
 
 import equinox as eqx
 import jax
@@ -41,6 +41,7 @@ from scipy.stats import chi2
 from scipy.stats import t as student_t
 
 from chc import _units
+from chc.claim import Claim, ClaimForm
 from chc.cost import QuadraticCost
 from chc.dynamics import Dynamics, HybridDynamics, LinearDynamics
 from chc.dynamics_id import Integrator
@@ -489,6 +490,32 @@ class SplitConformal(eqx.Module):
     alpha: float = eqx.field(static=True)
     eps: float = eqx.field(static=True)
 
+    _claim_form: ClassVar[ClaimForm] = ClaimForm(
+        what=(
+            "marginal coverage of the next state by the calibrated interval, at least 1 - alpha "
+            "by the split-conformal argument; coverage measures it on data given"
+        ),
+        object="realisation",
+        premises=(
+            ("exchangeable", "the data are exchangeable with the calibration split"),
+            (
+                "calibration_size",
+                "the split holds at least (1 - alpha) / alpha scores, which calibrate enforces",
+            ),
+        ),
+    )
+
+    def claim(self) -> Claim:
+        """The calibration as one :class:`chc.claim.Claim`. *Experimental.*
+
+        The split's size is checked: :meth:`calibrate` refuses one too small."""
+        return self._claim_form.fill(
+            {"exchangeable": "assumed", "calibration_size": "checked"},
+            scope={"steps": 1},
+            level=1.0 - self.alpha,
+            errors={"q_hat": ("statistical", float(self.q_hat))},
+        )
+
     @classmethod
     def calibrate(
         cls,
@@ -885,6 +912,41 @@ class HorizonConformal:
     scale: float
     eta: float | None = None
     shift: tuple[Literal["tv", "kl"], float] | None = None
+
+    _claim_form: ClassVar[ClaimForm] = ClaimForm(
+        what="every step of a fresh window within scale times the profile, jointly",
+        object="realisation",
+        premises=(
+            (
+                "windows",
+                "the calibration windows are i.i.d., or cut from one series that mixes at the "
+                "rate given",
+            ),
+            ("held_out", "the model and the profile were not fitted on the calibration windows"),
+            (
+                "shift",
+                "the deployed windows' law is the calibration windows', or within shift of it",
+            ),
+            ("enough_windows", "the windows reach the rank the level needs"),
+        ),
+        basis=("validation/conformal_shift_budget.mac",),
+    )
+
+    def claim(self) -> Claim:
+        """The band as one :class:`chc.claim.Claim`. *Experimental.*"""
+        enough = self.rank <= self.windows
+        return self._claim_form.fill(
+            {
+                "windows": "assumed",
+                "held_out": "assumed",
+                "shift": "assumed",
+                "enough_windows": "checked",
+            },
+            scope={"horizon": len(self.profile), "windows": self.windows},
+            level=self.level,
+            errors={"scale": ("statistical", self.scale)},
+            refusals=[] if enough else ["too few windows for the rank the level needs"],
+        )
 
     @property
     def band(self) -> tuple[float, ...]:

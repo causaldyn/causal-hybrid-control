@@ -46,7 +46,7 @@ import logging
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 import equinox as eqx
 import jax
@@ -60,6 +60,7 @@ from scipy.optimize import linprog, lsq_linear, minimize
 from chc.adjoint import control_gradient_adjoint
 from chc.barrier import barrier_gamma_star, identification_radius_threshold
 from chc.causal import _polynomial_features
+from chc.claim import Claim, ClaimForm
 from chc.control import (
     Blocks,
     Bound,
@@ -98,6 +99,7 @@ from chc.support import (
     pessimistic_solve,
 )
 from chc.uncertainty import (
+    _TUBE_COVERAGE,
     _check_tolerance,
     _linear_tube,
     _noise_covariance,
@@ -249,6 +251,68 @@ class CausalPlan:
     # the radius ``certified_horizon`` was read against; None on a plan built by hand
     tolerance: float | None = None
     _problem: _PlanProblem | None = field(default=None, repr=False, compare=False)
+
+    _claim_form: ClassVar[ClaimForm] = ClaimForm(
+        what=(
+            "the gap between the plan's rollout on the model and on the plant, step by step, and "
+            "the prefix that stays inside tolerance; the pendulum and BOPTEST case studies "
+            "measure the tube's coverage"
+        ),
+        object="realisation",
+        premises=(
+            (
+                "field_error",
+                "the plant's field is within model_error of the model's along the plan, at the "
+                "plan's own steps by its integrator's map (causal_plan's RK4, prescribe's Euler "
+                "by default)",
+            ),
+            (
+                "rate",
+                "the rate bounds the field's slope in the state, or the field is affine in it and "
+                "its state matrix is the rate",
+            ),
+            (
+                "noise",
+                "where noise is given, the plant's next state is off the plan's step by a "
+                "Gaussian noise of that covariance, AR(1) from step to step, which the tube holds "
+                "with probability 0.95 at each step",
+            ),
+        ),
+        basis=(
+            "proofs/lipschitz_rollout.v",
+            "validation/rk4_rollout.mac",
+            "validation/predictive_tube.mac",
+            "validation/exact_tube.mac",
+            "validation/tube_level.mac",
+            "tests/test_predictive_tube.py",
+            "tests/test_exact_tube.py",
+        ),
+    )
+
+    def claim(self) -> Claim:
+        """The plan's error tube as one :class:`chc.claim.Claim`. *Experimental.*
+
+        Its level is the tube's per-step probability of holding the noise, and it holds as well
+        where no noise was given and the tube is a bound."""
+        refusals = {
+            "not_evaluated": ["no error model gave the plan a tube"],
+            "no_tolerance": [
+                "the tube was read against an infinite tolerance, which bounds nothing"
+            ],
+            "uncertified": ["the tube leaves the tolerance at the first step"],
+        }.get(self.certificate_status, [])
+        tube = self.uncertainty_tube
+        return self._claim_form.fill(
+            {"field_error": "assumed", "rate": "assumed", "noise": "assumed"},
+            scope={
+                "states": int(self.trajectory.shape[-1]),
+                "horizon": int(self.actions.shape[0]),
+                "steps": self.certified_horizon,
+            },
+            level=_TUBE_COVERAGE,
+            errors={"tube": ("model", None if tube is None else float(jnp.max(tube)))},
+            refusals=refusals,
+        )
 
     @property
     def certificate_status(self) -> CertificateStatus:
@@ -3473,6 +3537,68 @@ class SafetyCertificate:
     # whose drift is not the model's. *Experimental.*
     drift_error: float | None = None
 
+    _claim_form: ClassVar[ClaimForm] = ClaimForm(
+        what=(
+            "the leading steps at which the barrier condition holds under the identification "
+            "radius, with the path and the deviation a plant in the radius can reach inside the "
+            "safe set; and gamma_star, the largest sensitivity level at which every step still "
+            "has an admissible action that meets the condition"
+        ),
+        object="mean_path",
+        premises=(
+            ("control_affine", "the model is affine in the action at the actions the audit reads"),
+            (
+                "radius",
+                "the plant's channel is within the radius of the model's: under certify_safety "
+                "by default a relative margin, the factor (Gamma - 1)/(Gamma + 1) on a share of "
+                "the fitted channel, so even gamma_star = inf speaks only for effects within that "
+                "share of the estimate; with sensitivity=, and under prescribe by default, an "
+                "absolute radius under a sensitivity model of the channel, read at each step's "
+                "state, for an Euler fit by adjustment. The deviation is exact for a model "
+                "affine in the state whose channel error does not move with the state, and first "
+                "order elsewhere",
+            ),
+            (
+                "drift",
+                "the plant's drift is the model's, or within drift_error of it "
+                "(experimental); without drift_error the deviation covers the channel's error "
+                "alone",
+            ),
+            (
+                "room",
+                "the room the deviation leaves is read exactly for an affine or quadratic h, or "
+                "under the bound curvature= puts on h's bend, and to first order elsewhere "
+                "(room_model)",
+            ),
+            (
+                "between_steps",
+                "the condition holds between the steps it is read at: the audit is a filter at "
+                "the steps, not a proof that the safe set is invariant, and chc.reachability "
+                "reads what the pointwise check misses",
+            ),
+        ),
+        basis=("proofs/barrier_feasibility.v", "proofs/mathcomp/barrier_feasibility_lift.v"),
+    )
+
+    def claim(self) -> Claim:
+        """The audit as one :class:`chc.claim.Claim`. *Experimental.*"""
+        return self._claim_form.fill(
+            {
+                "control_affine": "checked",
+                "radius": "assumed",
+                "drift": "assumed",
+                "room": "checked" if self.room_model in ("affine", "quadratic") else "assumed",
+                "between_steps": "assumed",
+            },
+            scope={"horizon": int(self.planned_certified.shape[0]), "steps": self.certified_steps},
+            errors={
+                "radius": ("model", self.radius),
+                "deviation": ("model", float(jnp.max(self.deviation))),
+                "drift_error": ("model", self.drift_error),
+            },
+            refusals=["no step of the plan is certified"] if self.certified_steps == 0 else [],
+        )
+
 
 def _norm(vectors: Array) -> Array:
     """Row norms whose gradient at a zero row is zero, a subgradient, where ``jnp.linalg.norm``'s is
@@ -4427,7 +4553,8 @@ class PlanRegretBound:
     ``[lo - U, hi - U]`` is the unconstrained one minus a perfect square
     (``validation/constrained_plan_regret.mac`` STEP 3a): never larger, exactly zero at a lever the
     gradient pins, and still finite as ``mu -> 0``, where it degrades to :attr:`frank_wolfe_gap`
-    rather than to infinity.
+    rather than to infinity. Rocq ``proofs/constrained_plan_regret.v`` proves that the modulus
+    turns the gain into a bound on the regret, and that the box only tightens it.
 
     The moves are measured lever by lever, each in its own scale (STEP 8 of the same file): the
     modulus is the curvature in the norm ``|D^-1 d|``, ``D`` one scale per lever that moves with
@@ -4457,6 +4584,38 @@ class PlanRegretBound:
     per_lever: tuple[float, ...]  # the bound split by lever; sums to ``bound``
     pinned_actions: int  # coordinates the gradient holds against a bound: exactly free
     status: RegretStatus
+
+    _claim_form: ClassVar[ClaimForm] = ClaimForm(
+        what=(
+            "how far the plan's objective on the planning model, not the plant, is above the "
+            "best plan its box allows"
+        ),
+        object="mean_path",
+        premises=(
+            (
+                "curvature",
+                "the modulus bounds the objective's curvature over the whole box: supplied, or "
+                "read off an objective the model makes quadratic (certified); sampled at the plan "
+                "and a few points it is a diagnostic, and negative it is refused",
+            ),
+        ),
+        basis=("proofs/constrained_plan_regret.v", "validation/constrained_plan_regret.mac"),
+    )
+
+    def claim(self) -> Claim:
+        """The bound as one :class:`chc.claim.Claim`. *Experimental.*
+
+        The curvature is checked where it was read off an objective the model makes quadratic,
+        and assumed where the caller supplied it or it was sampled."""
+        read = self.status == "certified" and self.modulus_source == "measured"
+        return self._claim_form.fill(
+            {"curvature": "checked" if read else "assumed"},
+            scope={"levers": len(self.per_lever)},
+            errors={"regret_bound": ("numerical", self.bound)},
+            refusals=["the curvature read is negative or not finite"]
+            if self.status == "refused"
+            else [],
+        )
 
 
 def _objective_modulus(
