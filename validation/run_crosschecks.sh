@@ -56,9 +56,11 @@ for f in validation/*.m; do
 done
 
 # projected_newton_round_sir.py is not a check: it exports a matrix from the library, with JAX,
-# for projected_newton_round.mac.
+# for projected_newton_round.mac. dither_check_size.py measures the library's dither check over
+# 14,000 logs, an hour of fitting, and its oracle half needs ivmodels: it runs by hand.
 for f in validation/*.py; do
   [ "$f" = validation/projected_newton_round_sir.py ] && continue
+  [ "$f" = validation/dither_check_size.py ] && continue
   total=$((total + 1))
   out=$(timeout 300 uv run --no-project --with numpy python -I "$f" 2>&1)
   status=$?

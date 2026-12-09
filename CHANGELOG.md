@@ -69,6 +69,12 @@ experimental may change in any minor release (`docs/api/index.md`).
   module, each with the first sentence of its docstring and a link to its entry in the API
   reference. `scripts/stable_names_page.py` writes it from the modules' `__all__`, and a test fails
   when the page is stale or misses a name. `chc.plan.PriceStatus` gains the docstring it lacked.
+- **The dither check's size at a weak draw.** `DitherCheck` states its size on a graph that is
+  right as the logged draw weakens, over 2,000 logs at each of six strengths: 0.025 at a draw as
+  large as the logger's other push, and 0.0005 to 0.001 from a tenth of it down, at a level of 5 %.
+  The refusal for a draw without rank admits every draw that is not zero. The Anderson-Rubin test of
+  `ivmodels` 0.10.0 on the same logs is the oracle, run apart from the library
+  (`validation/dither_check_size.py`).
 
 ## [1.7.0] — 2026-12-05
 
