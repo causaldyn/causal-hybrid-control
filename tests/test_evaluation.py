@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import logging
 import math
+from dataclasses import replace
 
 import jax.numpy as jnp
 import numpy as np
@@ -41,9 +42,11 @@ from chc.evaluation import (
     _episode_smoothing,
     _evaluate_across_time,
     _evaluate_by_unit,
+    _feature_moments,
     _log_normal,
     _normalisation_bias,
     _normalised,
+    _restricted_chi_square,
     _smoothed,
     _smoothed_log_moments,
     _StageCost,
@@ -1759,6 +1762,225 @@ def test_where_one_unit_s_state_and_noise_persist_the_cosines_cover() -> None:
     assert across - independent >= 15
 
 
+# -------------------------------------------------------------- a schedule by fitted Q and "dr"
+
+# validation/schedule_fitted_q.mac's rational point: x' = 0.8 x + 0.5 u + 0.1 + N(0, 0.05), the
+# cost (2 (x - r_t)^2 + 0.4 u^2) / 2 against a target per state, the logger u ~ N(-0.3 x + 0.1,
+# 0.25), and a deterministic plan over episodes of three steps from N(1, 0.2).
+POINT = _scalar_plant(0.8, 0.5, 0.05, offset=0.1)
+POINT_COST = QuadraticCost(
+    Q=jnp.array([[2.0]]),
+    R=jnp.array([[0.4]]),
+    Qf=jnp.array([[2.0]]),
+    x_target=jnp.array([[0.5], [0.0], [-0.5], [1.0]]),
+)
+POINT_LOGGER = _scalar_policy(-0.3, 0.1, 0.25)
+POINT_PLAN = AffineSchedule(
+    np.array([-0.5, -0.4, -0.3]).reshape(3, 1, 1), np.array([[0.2], [0.1], [0.0]]), np.zeros((1, 1))
+)
+POINT_START = InitialLaw(np.array([1.0]), np.array([[0.2]]))
+POINT_VALUE = 61760301 / 25000000  # F5
+
+
+def test_the_fqe_certificate_reads_the_restricted_chi_square_of_the_validation_point() -> None:
+    """``1 + chi^2`` over the quadratic features is 23478/15625, 1.600621 and 1.660107 at the
+    point's three steps (``validation/schedule_fitted_q.mac``, F5): the certificate reads the
+    largest, and the first step whose effective episodes fall below ``min_effective`` ends the
+    certified horizon. The float route rounds a propagation of three steps and a 2 x 2
+    eigendecomposition, some 1e-15, far inside ``rel=1e-9``."""
+    worst = 12720144600349 / 7662242311250
+
+    certificate = certify_evaluation(
+        POINT, POINT_LOGGER, POINT_PLAN, "fqe", 1000, initial=POINT_START
+    )
+
+    assert certificate.certified
+    assert math.exp(certificate.log_second_moment) == pytest.approx(worst, rel=1e-9)
+    assert certificate.effective_samples == pytest.approx(1000 / worst, rel=1e-9)
+    # 1000 episodes are 665.5, 624.8 and 602.4 effective ones at the three steps
+    for floor, horizon in ((610.0, 2), (630.0, 1), (670.0, 0)):
+        short = certify_evaluation(
+            POINT, POINT_LOGGER, POINT_PLAN, "fqe", 1000, initial=POINT_START, min_effective=floor
+        )
+        assert not short.certified
+        assert short.certified_horizon == horizon
+
+
+def test_the_restricted_chi_square_is_the_quadratic_features_gram_form() -> None:
+    """Two routes to ``nu' G^-1 nu``: Isserlis's moments of the quadratic features, solved, and
+    the Hermite form in the coordinates that whiten the logger's law. Their gap is the solve's
+    rounding, the Gram's condition number times 1e-16, within ``rel=1e-8`` for laws whose
+    covariances' eigenvalues are at least 0.3. On a singular logger's law the Hermite form reads
+    its support: ``(x, u)`` with ``x`` fixed is read as ``u`` alone, and a plan whose law leaves
+    the support has an infinite chi-square."""
+    rng = np.random.default_rng(31)
+    for _ in range(20):
+        d = int(rng.integers(1, 5))
+        laws = []
+        for _ in range(2):
+            root = rng.normal(size=(d, d)) / math.sqrt(d)
+            laws.append((rng.normal(size=d) * 0.5, root @ root.T + 0.3 * np.eye(d)))
+        (mp, sp), (mb, sb) = laws
+        nu, _ = _feature_moments(mp, sp)
+        _, gram = _feature_moments(mb, sb)
+
+        assert _restricted_chi_square(mp, sp, mb, sb) == pytest.approx(
+            nu @ np.linalg.solve(gram, nu), rel=1e-8
+        )
+
+    alone = _restricted_chi_square(np.array([0.2]), np.array([[0.3]]), np.zeros(1), np.eye(1))
+    fixed = _restricted_chi_square(
+        np.array([1.0, 0.2]), np.diag([0.0, 0.3]), np.array([1.0, 0.0]), np.diag([0.0, 1.0])
+    )
+    moved = _restricted_chi_square(
+        np.array([1.1, 0.2]), np.diag([0.0, 0.3]), np.array([1.0, 0.0]), np.diag([0.0, 1.0])
+    )
+    assert fixed == pytest.approx(alone, rel=1e-12)
+    assert moved == math.inf
+
+
+def test_fitted_q_and_dr_are_exact_on_logs_without_noise() -> None:
+    """Without the plant's noise each step's regression target is the step's Q exactly, a
+    quadratic in ``(x, u)``, so least squares returns it from any logs that excite every feature
+    (``validation/schedule_fitted_q.mac``, F2): fitted Q's value is the mean of the plan's cost
+    from the logged starts, which the plan's own noiseless rollouts from them give here, and its
+    interval is that mean's. ``"dr"`` adds residuals that are zero. Both agree with the rollouts
+    to the regressions' rounding."""
+    still = LinearGaussianPlant(MARKET.a, MARKET.b, MARKET.offset, np.zeros((2, 2)))
+    targets = np.linspace([0.5, 0.0], [-0.3, 0.4], 6)
+    cost = QuadraticCost(Q=COST.Q, R=COST.R, Qf=COST.Qf, x_target=jnp.asarray(targets))
+    logger = AffinePolicy(LOGGER.gain, LOGGER.offset, np.array([[1.0]]))
+    rng = np.random.default_rng(32)
+    episodes = 2000
+    x, u = np.empty((episodes, 6, 2)), np.empty((episodes, 5, 1))
+    x[:, 0] = np.array([1.0, 0.5]) + 0.5 * rng.normal(size=(episodes, 2))
+    for t in range(5):
+        u[:, t] = x[:, t] @ logger.gain.T + logger.offset + rng.normal(size=(episodes, 1))
+        x[:, t + 1] = x[:, t] @ MARKET.a.T + u[:, t] @ MARKET.b.T
+    state, paid = x[:, 0], np.zeros(episodes)
+    for t in range(5):
+        action, dx = state @ RAMP.gains[t].T + RAMP.offsets[t], state - targets[t]
+        paid += 0.5 * (
+            np.einsum("ei,ij,ej->e", dx, Q, dx) + np.einsum("ei,ij,ej->e", action, R, action)
+        )
+        state = state @ MARKET.a.T + action @ MARKET.b.T
+
+    for method in ("fqe", "dr"):
+        result = evaluate_plan(
+            {"x": x, "u": u}, RAMP, method, plant=still, cost=cost, min_effective=10.0
+        )
+
+        half = 0.5 * (result.interval[1] - result.interval[0])
+        assert result.value == pytest.approx(paid.mean(), rel=1e-9)
+        assert half == pytest.approx(
+            norm.ppf(0.975) * paid.std(ddof=1) / math.sqrt(episodes), rel=1e-6
+        )
+        assert result.model_correction == 0.0
+
+
+def test_dr_and_fqe_recover_the_exact_value_of_the_validation_point() -> None:
+    """The point's value is the rational 61760301/25000000 (``validation/schedule_fitted_q.mac``,
+    F5). Over 60 logs of 2000 episodes each estimate centres on it within three Monte Carlo
+    standard errors, and its interval covers it at least 0.85 of the time, nominal 0.95: a count
+    of ``Binomial(60, 0.95)`` falls below 51 with probability 0.0007."""
+    rng = np.random.default_rng(33)
+    errors: dict[str, list[float]] = {"dr": [], "fqe": []}
+    covered: dict[str, list[bool]] = {"dr": [], "fqe": []}
+    for _ in range(60):
+        starts = 1.0 + math.sqrt(0.2) * rng.normal(size=(2000, 1))
+        x, u = _rollouts(POINT, POINT_LOGGER, starts, 3, rng)
+        for method in ("dr", "fqe"):
+            result = evaluate_plan(
+                {"x": x, "u": u},
+                POINT_PLAN,
+                method,  # type: ignore[arg-type]
+                plant=POINT,
+                cost=POINT_COST,
+            )
+            errors[method].append(result.value - POINT_VALUE)
+            covered[method].append(result.interval[0] <= POINT_VALUE <= result.interval[1])
+
+    for method in ("dr", "fqe"):
+        e = np.asarray(errors[method])
+        assert abs(e.mean()) < 3.0 * e.std(ddof=1) / math.sqrt(e.size), method
+        assert np.mean(covered[method]) >= 0.85, method
+
+
+@pytest.mark.parametrize("method", ["dr", "fqe"])
+@pytest.mark.parametrize("kind", ["feedback", "open loop"])
+def test_dr_and_fqe_cover_a_schedules_value_more_narrowly_than_pdis(
+    method: EvaluationMethod, kind: str
+) -> None:
+    """On the logs of ``"pdis"``'s test above, the same seed: each interval covers the schedule's
+    value at least 0.85 of the time over 60 replicates, nominal 0.95, its estimate centres on the
+    value within three Monte Carlo standard errors, and its median width is below ``"pdis"``'s
+    with the model's correction trusted, its narrowest."""
+    initial = InitialLaw(np.array([1.0, 0.5]), 0.2 * np.eye(2))
+    logger = AffinePolicy(LOGGER.gain, LOGGER.offset, np.array([[1.0]]))
+    targets = np.linspace([0.5, 0.0], [-0.3, 0.4], 6)
+    cost = QuadraticCost(Q=COST.Q, R=COST.R, Qf=COST.Qf, x_target=jnp.asarray(targets))
+    schedule = (
+        RAMP
+        if kind == "feedback"
+        else AffineSchedule.open_loop(np.linspace(0.4, -0.2, 5)[:, None], states=2)
+    )
+    truth = _episode_value(MARKET, schedule, initial, 5, targets)
+    rng = np.random.default_rng(78)
+
+    covered, errors, widths, pdis_widths = [], [], [], []
+    for _ in range(60):
+        starts = initial.mean + rng.normal(size=(3000, 2)) @ np.sqrt(initial.covariance)
+        x, u = _rollouts(MARKET, logger, starts, 5, rng)
+        logs = {"x": x, "u": u}
+        result = evaluate_plan(logs, schedule, method, plant=MARKET, cost=cost)
+        pdis = evaluate_plan(logs, schedule, "pdis", plant=MARKET, cost=cost, model_error=0.0)
+        covered.append(result.interval[0] <= truth <= result.interval[1])
+        errors.append(result.value - truth)
+        widths.append(result.interval[1] - result.interval[0])
+        pdis_widths.append(pdis.interval[1] - pdis.interval[0])
+
+    errors_ = np.asarray(errors)
+    assert np.mean(covered) >= 0.85
+    assert abs(errors_.mean()) < 3.0 * errors_.std(ddof=1) / math.sqrt(errors_.size)
+    assert np.median(widths) < np.median(pdis_widths)
+
+
+def test_dr_over_episodes_is_certified_by_the_weights_pdis_reads() -> None:
+    initial = InitialLaw(np.array([1.0, 0.5]), 0.2 * np.eye(2))
+    logger = AffinePolicy(LOGGER.gain, LOGGER.offset, np.array([[1.0]]))
+
+    for plan in (RAMP, AffineSchedule(RAMP.gains, RAMP.offsets, np.array([[0.25]]))):
+        dr = certify_evaluation(MARKET, logger, plan, "dr", 3000, initial=initial)
+        pdis = certify_evaluation(MARKET, logger, plan, "pdis", 3000, initial=initial)
+
+        assert dr.method == "dr"
+        assert replace(dr, method="pdis") == pdis
+
+
+def test_fitted_q_reads_a_fixed_start_on_the_logged_support() -> None:
+    """Episodes that all start at one state leave the first step's features collinear. The
+    certificate reads the restricted chi-square on the support of the logger's law, where it is
+    finite, and least squares by least norm still gives the plan's value at that state: each
+    estimate is within four of its standard errors of the value."""
+    initial = InitialLaw(np.array([1.0, 0.5]), np.zeros((2, 2)))
+    logger = AffinePolicy(LOGGER.gain, LOGGER.offset, np.array([[1.0]]))
+    rng = np.random.default_rng(34)
+    x, u = _rollouts(MARKET, logger, np.tile(initial.mean, (3000, 1)), 5, rng)
+    truth = _episode_value(MARKET, RAMP, initial, 5)
+
+    assert certify_evaluation(MARKET, logger, RAMP, "fqe", 3000, initial=initial).certified
+    for method in ("fqe", "dr"):
+        result = evaluate_plan(
+            {"x": x, "u": u},
+            RAMP,
+            method,  # type: ignore[arg-type]
+            plant=MARKET,
+            cost=COST,
+        )
+        half = 0.5 * (result.interval[1] - result.interval[0])
+        assert abs(result.value - truth) < 4.0 * half / norm.ppf(0.975), method
+
+
 # ------------------------------------------------------------------------------ what is refused
 
 
@@ -1782,8 +2004,10 @@ def test_arguments_that_do_not_fit_the_method_are_refused() -> None:
     initial = InitialLaw(np.zeros(2), np.eye(2))
     dithered = AffinePolicy(PLAN.gain, PLAN.offset, np.array([[0.04]]))
 
-    with pytest.raises(ValueError, match="only 'pdis' reads"):
+    with pytest.raises(ValueError, match="describe episodes, which 'pdis' reads"):
         certify_evaluation(MARKET, LOGGER, PLAN, "mis", 100, horizon=5, initial=initial)
+    with pytest.raises(ValueError, match="describe episodes, which 'pdis' reads"):
+        certify_evaluation(MARKET, LOGGER, PLAN, "dr", 100, horizon=5, initial=initial)
     with pytest.raises(ValueError, match="pass their horizon"):
         certify_evaluation(MARKET, LOGGER, PLAN, "pdis", 100, horizon=5)
     with pytest.raises(ValueError, match="smoothing applies"):
@@ -1796,14 +2020,46 @@ def test_arguments_that_do_not_fit_the_method_are_refused() -> None:
         certify_evaluation(MARKET, LOGGER, _scalar_policy(0.0, 0.0, 1.0), "mis", 100)
 
 
-@pytest.mark.parametrize("method", ["mis", "dr", "fqe"])
-def test_a_schedule_is_refused_by_every_stationary_method(method: EvaluationMethod) -> None:
+def test_a_schedule_is_refused_by_the_method_that_reads_only_a_stationary_law() -> None:
     x, u = _stationary_logs(MARKET, LOGGER, 200, 1, seed=1)
 
-    with pytest.raises(ValueError, match="only 'pdis' evaluates one"):
-        certify_evaluation(MARKET, LOGGER, RAMP, method, 100)
-    with pytest.raises(ValueError, match="only 'pdis' evaluates one"):
-        evaluate_plan({"x": x[0], "u": u[0]}, RAMP, method, plant=MARKET, cost=COST)
+    with pytest.raises(ValueError, match="'pdis', 'dr' and 'fqe' evaluate one over episodes"):
+        certify_evaluation(MARKET, LOGGER, RAMP, "mis", 100)
+    with pytest.raises(ValueError, match="'pdis', 'dr' and 'fqe' evaluate one over episodes"):
+        evaluate_plan({"x": x[0], "u": u[0]}, RAMP, "mis", plant=MARKET, cost=COST)
+
+
+def test_dr_and_fqe_read_a_schedule_over_episodes_and_refuse_what_does_not_fit() -> None:
+    initial = InitialLaw(np.zeros(2), np.eye(2))
+    rng = np.random.default_rng(35)
+    x, u = _rollouts(MARKET, LOGGER, rng.normal(size=(8, 2)), 5, rng)
+    held = AffineSchedule(
+        np.broadcast_to(LOGGER.gain, (5, 1, 2)),
+        np.broadcast_to(LOGGER.offset, (5, 1)),
+        LOGGER.covariance,
+    )
+    deterministic = AffinePolicy(LOGGER.gain, LOGGER.offset, np.zeros((1, 1)))
+
+    with pytest.raises(ValueError, match="'dr' reads episodes: pass their horizon and initial"):
+        certify_evaluation(MARKET, LOGGER, RAMP, "dr", 100)
+    with pytest.raises(ValueError, match="'fqe' reads x \\(E, H \\+ 1, n\\)"):
+        evaluate_plan({"x": x[0], "u": u[0]}, RAMP, "fqe", plant=MARKET, cost=COST)
+    with pytest.raises(ValueError, match="smoothing applies"):
+        certify_evaluation(MARKET, LOGGER, RAMP, "fqe", 100, smoothing=0.1, initial=initial)
+    # the plan is the logger, so 8 episodes are 8 effective ones, but fewer than 10 features
+    with pytest.raises(ValueError, match="8 episodes cannot fit the 10 quadratic features"):
+        evaluate_plan(
+            {"x": x, "u": u},
+            held,
+            "fqe",
+            plant=MARKET,
+            cost=COST,
+            logger=LOGGER,
+            min_effective=1.0,
+        )
+    refused = certify_evaluation(MARKET, deterministic, RAMP, "fqe", 100, initial=initial)
+    assert not refused.certified
+    assert "leaves the logger's" in refused.reason
 
 
 def test_a_schedule_that_does_not_fit_the_episodes_is_refused() -> None:

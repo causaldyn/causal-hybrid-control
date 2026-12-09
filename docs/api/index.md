@@ -68,7 +68,7 @@ certificate a decision rests on, `claim`, in the report that will print it
 ([ADR 0175](https://github.com/causaldyn/causal-hybrid-control/blob/main/docs/adr/0175-every-decision-path-certificate-reads-as-one-claim.md)).
 They may change or be withdrawn in any minor release. Pin an exact version if you depend on one.
 
-122 entries in modules of other tiers are experimental on the same terms, for the same
+126 entries in modules of other tiers are experimental on the same terms, for the same
 reason. An entry is a name, `Class.member` for a field or a method, `function(argument=)` for an
 argument, or a value or key in quotes:
 
@@ -97,7 +97,9 @@ argument, or a value or key in quotes:
   `BlankPeriodInference`;
 - `chc.independence`: `gcm_test`, `GcmTest`;
 - `chc.evaluation`: `LoggerCheck`, `PlanEvaluation.logger_check`, `PlanEvaluation.to_json`,
-  `EvaluationCertificate.claim`, `PlanEvaluation.claim`, `LoggerCheck.claim`;
+  `EvaluationCertificate.claim`, `PlanEvaluation.claim`, `LoggerCheck.claim`, and, for a schedule
+  over episodes, `evaluate_plan(method="dr")`, `evaluate_plan(method="fqe")`,
+  `certify_evaluation(method="dr")`, `certify_evaluation(method="fqe")`;
 - `chc.matching`: `shadow_price_effect`, `shadow_price_interval`;
 - `chc.marketplace`: `dither_check`, `GradientDitherCheck`, `dither_size`, `DitherSize`,
   `SharedStateMarket(payment="per_driver")`;

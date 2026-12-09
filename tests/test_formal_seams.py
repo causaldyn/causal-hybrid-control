@@ -73,8 +73,46 @@ FORMAL_LINKS = {
         ),
     },
     "chc.evaluation": {
-        "cites": ("dr_logged_weights.mac", "mis_model_error.mac"),
-        "tests": ("test_mis_reads_the_model_s_cost_and_dr_removes_its_first_order_error",),
+        "cites": ("dr_logged_weights.mac", "mis_model_error.mac", "schedule_fitted_q.mac"),
+        "tests": (
+            "test_mis_reads_the_model_s_cost_and_dr_removes_its_first_order_error",
+            "test_evaluation.py::test_dr_and_fqe_recover_the_exact_value_of_the_validation_point",
+        ),
+    },
+    "chc.evaluation._restricted_chi_square": {
+        "cites": ("schedule_fitted_q.mac",),
+        "tests": (
+            "test_evaluation.py::test_the_restricted_chi_square_is_the_quadratic_features_gram_form",
+        ),
+    },
+    "chc.evaluation._certify_fitted_q": {
+        "cites": ("schedule_fitted_q.mac",),
+        "via": "certify_evaluation",
+        "tests": (
+            "test_evaluation.py::"
+            "test_the_fqe_certificate_reads_the_restricted_chi_square_of_the_validation_point",
+        ),
+    },
+    "chc.evaluation._fitted_q": {
+        "cites": ("schedule_fitted_q.mac",),
+        "via": ("evaluate_plan", "_evaluate_plan", "_evaluate_fitted", "_fitted_q_estimate"),
+        "tests": ("test_evaluation.py::test_fitted_q_and_dr_are_exact_on_logs_without_noise",),
+    },
+    "chc.evaluation._FittedQ.influence": {
+        "cites": ("schedule_fitted_q.mac",),
+        "via": ("evaluate_plan", "_evaluate_plan", "_evaluate_fitted", "_fitted_q_estimate"),
+        "tests": (
+            "test_evaluation.py::test_fitted_q_and_dr_are_exact_on_logs_without_noise",
+            "test_evaluation.py::test_dr_and_fqe_cover_a_schedules_value_more_narrowly_than_pdis",
+        ),
+    },
+    "chc.evaluation._doubly_robust_estimate": {
+        "cites": ("schedule_fitted_q.mac",),
+        "via": ("evaluate_plan", "_evaluate_plan", "_evaluate_fitted"),
+        "tests": (
+            "test_evaluation.py::test_dr_and_fqe_recover_the_exact_value_of_the_validation_point",
+            "test_evaluation.py::test_dr_and_fqe_cover_a_schedules_value_more_narrowly_than_pdis",
+        ),
     },
     "chc.plan.ChannelSensitivity": {
         "cites": ("channel_bias_bound.mac",),

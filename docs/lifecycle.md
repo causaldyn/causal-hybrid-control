@@ -102,9 +102,10 @@ documented, and what is not built yet. Every name below is importable from `chc`
   Four methods: per-decision importance sampling over episodes, marginalised importance sampling,
   doubly robust, and fitted Q evaluation, which works where every weight is refused. A plan is an
   `AffinePolicy`, held for ever, or an `AffineSchedule`, whose gain and offset change with the step
-  and which only importance sampling over episodes evaluates; `AffineSchedule.open_loop` builds
-  one from a sequence of actions. Every number is exact for a linear-Gaussian loop and an affine
-  plan, and no more. See [`chc.evaluation`](api/evaluation.md).
+  and which three methods read over episodes: importance sampling, and, experimentally, doubly
+  robust and fitted Q, each step's Q fitted backward; `AffineSchedule.open_loop` builds one from
+  a sequence of actions. Every number is exact for a linear-Gaussian loop and an affine plan, and
+  no more. See [`chc.evaluation`](api/evaluation.md).
 - **A prescription's `evaluate`.** It evaluates the prescribed schedule from a later panel, before
   it is deployed, by importance sampling over episodes: the panel's windows of `H + 1` consecutive
   periods, on the plan's model linearised at their mean. It reads the panel as a target trial
