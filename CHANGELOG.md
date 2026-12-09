@@ -77,6 +77,17 @@ experimental may change in any minor release (`docs/api/index.md`).
   pushes exactly nothing, and all 300 logs are refused. At `s > 0`, on 32 logs at four strengths,
   the check's p-value, cost, its error, share and the instrumented fit are the same bit for bit,
   and each relevance moves by at most 1.7e-14 of itself. `prescribe(dither=)` stays experimental.
+- **`prescribe`'s tube reads the field's error through BLAS.** The field's error as a quadratic in
+  the action (`chc._decision.tube._field_quadratic`) was contracted in `np.einsum`'s own loop,
+  which calls no BLAS. Over the log's rows, where `prescribe` reads the model error it solves the
+  plan with, that loop held most of an adjusted decision's profile on a 40-day log of the
+  four-zone plant in `chc.zones` (1880 transitions), and the incentive-budget case study ran
+  past the docs job's limit a script. Two contractions now pass `optimize=True`, and the
+  curvature is contracted in two steps, since einsum's path search keeps to its inputs' largest
+  size and otherwise falls back to that loop. The read's three arrays move by at most 1.3e-14 of
+  their largest entry and the tube by 1.2e-14 of itself; the schedule and every certificate field
+  are the same bit for bit, but the experimental `tube_per_log_spread`, whose entries move by at
+  most 8e-9, 1.5e-4 of one of its smallest, 5.4e-5.
 
 ### Documentation
 

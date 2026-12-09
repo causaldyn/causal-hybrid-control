@@ -653,13 +653,20 @@ def _field_quadratic(
     # each state's move at the action zero, over every state's channel entries
     offset = -np.einsum("sca,kc->ksa", terms.projection, own).reshape(points, count, count, entries)
     every = np.arange(count)
-    pulled = np.einsum("ruatb,kstb->rksua", channel, offset)
+    # Unoptimized, einsum runs one loop over every index of a contraction rather than BLAS: over
+    # a log's rows, these were most of prescribe's time at four zones. The curvature is contracted
+    # in two steps, since einsum's path search keeps to its inputs' largest size and would fall
+    # back to that loop.
+    pulled = np.einsum("ruatb,kstb->rksua", channel, offset, optimize=True)
     shared = np.einsum("rsasc,kc->rksa", cross, own)
-    curvature = np.einsum("kia,srab,kjb->rkij", moves, channel[:, every, :, every, :], moves)
+    blocks = channel[:, every, :, every, :].sum(axis=0)  # each state's own block, summed
+    curvature = np.einsum(
+        "rkib,kjb->rkij", np.einsum("kia,rab->rkib", moves, blocks, optimize=True), moves
+    )
     linear = np.einsum("kia,rksa->rki", moves, pulled[:, :, every, every, :] + shared)
     constant = (
         np.einsum("ksua,rksua->rk", offset, pulled)
-        + 2.0 * np.einsum("ksua,ruasc,kc->rk", offset, cross, own)
+        + 2.0 * np.einsum("ksua,ruasc,kc->rk", offset, cross, own, optimize=True)
         + count * np.mean(np.einsum("kc,rgcd,kd->rkg", own, terms.drift, own), axis=2)
         + np.sum(terms.push, axis=1)[:, None]
     )
