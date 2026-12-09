@@ -5,8 +5,10 @@ An e-process here is the mixture, with equal weights, over the twelve constant b
 that ``Y_t >= -1``. While every increment's mean given the past is at most 0, each wealth is a test
 supermartingale, and so is the mixture: by Ville's inequality it ever reaches ``1 / alpha`` with
 probability at most ``alpha``. :class:`_Evidence` and :class:`_RestartEvidence` keep a zone's
-wealth from batch to batch, and :func:`_ebh` reads e-BH over the zones. This module imports
-nothing from ``chc``, and nothing but NumPy.
+wealth from batch to batch, :func:`_ebh` reads e-BH over the zones, and :func:`_log_eprocess` and
+:func:`_sequence` read one stream's e-process after each increment and the means it has not
+rejected, for :func:`chc.gate.betting_eprocess` and :func:`chc.gate.confidence_sequence`. This
+module imports nothing from ``chc``, and nothing but NumPy.
 """
 
 from __future__ import annotations
@@ -21,6 +23,8 @@ _Array = NDArray[np.float64]
 
 _BETS = 0.9 * 2.0 ** -np.arange(12)  # constant bets, mixed with equal weight
 _LOG_BETS = math.log(_BETS.size)
+# the grid means times bets one chunk of a confidence sequence reads at once: 8 MB a float array
+_CHUNK = 1 << 20
 
 
 def _ebh(log_e: _Array, alpha: float) -> NDArray[np.bool_]:
@@ -116,3 +120,71 @@ class _RestartEvidence:
             unopened = (self.starts - self.opened) / self.starts
         mixture = float(functools.reduce(np.logaddexp, self.log_wealth)) - _LOG_BETS
         return float(np.logaddexp(mixture, math.log(unopened))) if unopened > 0.0 else mixture
+
+
+def _log_eprocess(increments: _Array) -> _Array:
+    """The mixture's log after each increment: what :class:`_Evidence` holds in one epoch, read
+    after every increment rather than after a batch."""
+    wealth = np.cumsum(np.log1p(np.multiply.outer(increments, _BETS)), axis=0)
+    return np.logaddexp.reduce(wealth, axis=1) - _LOG_BETS
+
+
+def _sequence(
+    above: tuple[_Array, _Array],
+    below: tuple[_Array, _Array],
+    grid: _Array,
+    ends: tuple[float, float],
+    alpha: float,
+) -> tuple[_Array, _Array]:
+    """After each observation, the lower and the upper end of the grid's means at which neither
+    one-sided e-process has reached ``2 / alpha``, then or before.
+
+    ``above = (z, f)``: at a mean ``m`` the e-process that bets on a mean above ``m`` reads the
+    increment ``(z - m) / (f + m)``. ``below = (z, f)``: the one that bets on a mean below it reads
+    ``(z + m) / (f - m)``. Each ``z >= -f``, so each increment is at least -1 at every grid mean.
+    Each factor ``1 + lam Y`` of the first is nonincreasing in ``m``, and of the second
+    nondecreasing, so the first has reached its level at every mean below one it has reached it
+    at, and the second at every mean above. The lower end is the largest grid mean the first has
+    reached it at, ``ends[0]`` while there is none; the upper end is the smallest the second has,
+    ``ends[1]`` while there is none. Both are rounded outward to the grid, and a lower end above the
+    upper says that no mean is left.
+
+    A mean either e-process has reached its level at is not read again: the grid means read are
+    those between the two ends, so the work shrinks as the interval does."""
+    up, up_floor = above
+    down, down_floor = below
+    level = math.log(2.0 / alpha)
+    lower, upper = np.empty(up.size), np.empty(up.size)
+    wealth = np.zeros((2, grid.size, _BETS.size))  # log wealth per side, grid mean and bet
+    low, high = -1, grid.size  # the last grid mean reached from below, the first from above
+
+    def ends_at(lows: NDArray[np.int64], highs: NDArray[np.int64]) -> tuple[_Array, _Array]:
+        at_low = np.where(lows >= 0, grid[np.maximum(lows, 0)], ends[0])
+        at_high = np.where(highs < grid.size, grid[np.minimum(highs, grid.size - 1)], ends[1])
+        return at_low, at_high
+
+    t = 0
+    while t < up.size:
+        if high - low <= 1:  # no grid mean left between the ends: they stay where they are
+            lower[t:], upper[t:] = ends_at(np.array([low]), np.array([high]))
+            break
+        alive = slice(low + 1, high)
+        m = grid[alive]
+        stop = min(up.size, t + max(1, _CHUNK // (m.size * _BETS.size)))
+        rises = (up[t:stop, None] - m) / (up_floor[t:stop, None] + m)
+        falls = (down[t:stop, None] + m) / (down_floor[t:stop, None] - m)
+        reached = []
+        for side, increments in enumerate((rises, falls)):
+            path = wealth[side, alive] + np.cumsum(np.log1p(increments[..., None] * _BETS), axis=0)
+            wealth[side, alive] = path[-1]
+            reached.append(np.logaddexp.reduce(path, axis=2) - _LOG_BETS >= level)
+        from_below, from_above = reached
+        last = m.size - 1 - np.argmax(from_below[:, ::-1], axis=1)
+        lows = np.where(from_below.any(axis=1), low + 1 + last, -1)
+        highs = np.where(from_above.any(axis=1), low + 1 + np.argmax(from_above, axis=1), grid.size)
+        lows = np.maximum.accumulate(np.maximum(lows, low))
+        highs = np.minimum.accumulate(np.minimum(highs, high))
+        lower[t:stop], upper[t:stop] = ends_at(lows, highs)
+        low, high = int(lows[-1]), int(highs[-1])
+        t = stop
+    return lower, upper

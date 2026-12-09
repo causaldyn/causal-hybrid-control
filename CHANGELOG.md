@@ -43,6 +43,18 @@ experimental may change in any minor release (`docs/api/index.md`).
 - **`docs/schema/decision-record-v3.schema.json`**, the record `to_json` writes at schema version
   3, and the skill's refusal, in JSON Schema 2020-12. A test checks every record of the record
   suite against it: each conforms, and each key it declares is held by one of them.
+- **`chc.gate.confidence_sequence`, `betting_eprocess` and `ebh`** (experimental), the gate's
+  evidence read on its own. `betting_eprocess` returns the gate's betting e-process against a mean
+  after every observation in `[0, 1]`, or every block of a `BlockBatch`. `confidence_sequence`
+  returns, after each, the interval of means at which neither one-sided e-process has reached
+  `2 / alpha`: it may be read at every look and acted on at any. `ebh` is the e-BH the gate reads
+  over its zones. In blocks both read the gate's own increments, its DEPLOY e-process at
+  `delta = m` and its harm e-process at `delta_harm = -m`, so the interval is design-based.
+  Over 2000 null streams of 5000, i.i.d. or blocks of AR(1) draws, it left the mean out on
+  0.009 to 0.016 of them, and at `n = 1000` on Bernoulli streams it is 0.78 to 0.92 times as wide
+  as the betting sequences of `ville` 0.1.0 and `confseq` 0.0.11. The arithmetic moved verbatim to a private NumPy-only module,
+  `chc._eprocess`; no verdict, log record or number of the gate moves. "Confidence sequences",
+  among the concepts, states what is covered and what is not (ADR 0178).
 
 ### Documentation
 
