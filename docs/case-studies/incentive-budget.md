@@ -94,6 +94,13 @@ logs and on all 20 linear ones, and its planned cost was below what it paid by 3
 average. No step certified, and that is the result; neither the plant nor the decision was tuned
 to make one certify.
 
+**The unadjusted arm's own fit read the other way.** Its barrier clears all 24 steps, at a median
+`Gamma*` of 5.3 under harmonic matching and 4.4 under linear, and the plan took a neighbour below
+its floor on every log. Its empty adjustment set is asserted, so it is fitted as the observational
+regression, with no errors and no tube, and the certificate trusts none of its steps. Read on that
+fit, the barrier alone would have vouched for it: a confounded fit audits its floors against
+itself.
+
 - **Against the unadjusted arm, the adjusted one lost under harmonic matching and won under linear
   matching, by little either way.** Under harmonic matching it cost more on 13 of 20 logs, 1.7 more
   on average, with an interval clear of zero. Under linear matching it cost less on 14 of 20, 1.1
