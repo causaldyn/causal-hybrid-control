@@ -74,6 +74,30 @@ experimental may change in any minor release (`docs/api/index.md`).
   evolving modules: each public `*Certificate` class and `*_certificate` function has a `claim()`
   read, through the class it returns for a function, or an entry with its reason in
   `UNREGISTERED` (`tests/test_claim_registry.py`), 24 of them and one for the research tier.
+- **An incentive budget by zone and day-part, end to end.** A case study on the plant of
+  `chc.zones`, `scripts/zone_budget_demo.py`, states one decision in `prescribe`'s own words, with
+  no keyword added: four incentives, four prices held at the list price, zone 0's open requests
+  steered down a schedule over four day-parts, a floor under each neighbour's idle supply, and one
+  `PeriodBudget` row per day-part at what the log shows the operator spending on zone 0. Six arms
+  read 20 seeded logs under each matching law, and every schedule is run on the true plant: the
+  adjusted fit, the unadjusted one, the shocks declared latent, an even split of the same budget,
+  the logged operator, and `causal_plan` on the true plant. It prints the realised cost with 95 %
+  intervals over the logs, the spend against the budget, the floors' breaches, the trusted steps,
+  `gamma_star`, the planned cost against the realised one and each day-part's budget price; then
+  writes the record, replays it, and prints the certificate fields float32 moves. A test holds the
+  oracle under linear matching to the closed form of its convex program, within the bound its own
+  descent guarantees. The plant is CHC's own, so every number is by construction. The page names
+  four seams of the statement: one amount for every day-part, floors audited rather than held,
+  since `budget_prices()` refuses a held plan, a state with no bound entering as
+  `Constraint(lo=-inf)`, and a fit stepped by Euler's map rather than RK4's, the sampler's:
+  `integrator="rk4"` at four zones outgrew 4 GB on a log of 16 days, its Newton matrix carrying
+  a tangent for each of 1404 coefficients, and `prescribe` has no keyword that shrinks the
+  channel's basis. On the run the page was written from, the certificate trusted no step on any of
+  the 40 logs, its tube holding one step and its barrier none, and the plant bore it out: the
+  adjusted schedule crossed a floor on 39 of them and paid 3.6 to 4.2 more than it planned. The
+  adjusted arm lost to the unadjusted one under harmonic matching, 1.7 more on average and on 13
+  of 20 logs, and won under linear matching by 1.1, an interval that holds zero; it beat the even
+  split by 7.5 under linear matching and drew with it under harmonic matching.
 
 ### Fixed
 
@@ -89,6 +113,17 @@ experimental may change in any minor release (`docs/api/index.md`).
   pushes exactly nothing, and all 300 logs are refused. At `s > 0`, on 32 logs at four strengths,
   the check's p-value, cost, its error, share and the instrumented fit are the same bit for bit,
   and each relevance moves by at most 1.7e-14 of itself. `prescribe(dither=)` stays experimental.
+- **`prescribe`'s tube reads the field's error through BLAS.** The field's error as a quadratic in
+  the action (`chc._decision.tube._field_quadratic`) was contracted in `np.einsum`'s own loop,
+  which calls no BLAS. Over the log's rows, where `prescribe` reads the model error it solves the
+  plan with, that loop held most of an adjusted decision's profile on a 40-day log of the
+  four-zone plant in `chc.zones` (1880 transitions), and the incentive-budget case study ran
+  past the docs job's limit a script. Two contractions now pass `optimize=True`, and the
+  curvature is contracted in two steps, since einsum's path search keeps to its inputs' largest
+  size and otherwise falls back to that loop. The read's three arrays move by at most 1.3e-14 of
+  their largest entry and the tube by 1.2e-14 of itself; the schedule and every certificate field
+  are the same bit for bit, but the experimental `tube_per_log_spread`, whose entries move by at
+  most 8e-9, 1.5e-4 of one of its smallest, 5.4e-5.
 
 ### Documentation
 

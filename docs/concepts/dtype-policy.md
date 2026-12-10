@@ -58,4 +58,6 @@ can fail in the other. Every number on these pages is computed at the precision 
 printed it: the [quickstart](../quickstart.md) and tutorials 1–4, 6 and 7 enable `x64` in their
 first cell, and the robust-control tutorial 5 computes in NumPy;
 [tutorial 5's scoreboard](../tutorials/05_benchmark_scoreboard.md) and the case-study and benchmark
-scripts run at JAX's default precision, as the same commands do in a default environment.
+scripts run at JAX's default precision, as the same commands do in a default environment. The
+[incentive budget](../case-studies/incentive-budget.md) is the exception: it enables `x64`, and
+prints the certificate fields its adjusted arm moves when it runs at float32.
