@@ -266,6 +266,29 @@ FORMAL_LINKS = {
             "test_channel_move_effective_size_is_the_geometric_closed_form",
         ),
     },
+    "chc.gate.betting_eprocess": {
+        "cites": ("betting_confidence_sequence.mac",),
+        "tests": (
+            "test_gate_eprocess.py::test_betting_eprocess_is_the_recursion_maxima_computes_in_rationals",
+            "test_gate_eprocess.py::test_in_blocks_betting_eprocess_is_the_recursion_maxima_computes_in_rationals",
+            "test_gate_eprocess.py::test_betting_eprocess_keeps_ville_s_bound_over_every_path_of_a_short_stream",
+            "test_gate_eprocess.py::test_in_blocks_betting_eprocess_keeps_ville_s_bound_over_every_draw_of_the_design",
+        ),
+    },
+    "chc.gate.confidence_sequence": {
+        "cites": ("betting_confidence_sequence.mac",),
+        "tests": (
+            "test_gate_eprocess.py::test_confidence_sequence_on_ones_rounds_maxima_s_root_down_to_its_grid",
+            "test_gate_eprocess.py::test_confidence_sequence_ends_are_the_last_grid_means_the_eprocesses_rejected",
+        ),
+    },
+    "chc.gate.ebh": {
+        "cites": ("betting_confidence_sequence.mac",),
+        "tests": (
+            "test_gate_eprocess.py::test_ebh_rejects_the_largest_self_consistent_set",
+            "test_gate_eprocess.py::test_ebh_bounds_each_false_discovery_share_by_alpha_e_over_k",
+        ),
+    },
     "chc.irf.delay_estimate": {
         "cites": ("delay_interval_resolution.mac",),
         "tests": (

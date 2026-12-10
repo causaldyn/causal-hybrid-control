@@ -1,0 +1,188 @@
+/* The betting e-processes behind chc.gate.betting_eprocess, chc.gate.confidence_sequence and
+   chc.gate.ebh, in exact rationals.
+
+   The e-process is the gate's: E_t = (1/12) sum_k prod_(s <= t) (1 + lam_k Y_s), with the twelve
+   bets lam_k = (9/10) 2^-k, k = 0..11, and increments Y_s >= -1. For observations x in [0, 1]
+   and a mean m in (0, 1) the bet on a mean above m reads Y = (x - m)/m and the bet on a mean
+   below it Y = (m - x)/(1 - m). In blocks of an experiment that drew the candidate with
+   probability rho, the block's read mean R is weighted by D = 1/rho (candidate) or -1/(1 - rho)
+   (baseline): the bet above a contrast m reads Y = (D R - m)/(B + m), the one below it
+   Y = (D (1 - R) + m)/(B - m), with B = 1/(1 - rho).
+
+   STEP 1  the recursion on a short stream, both sides, every prefix, as exact rationals; and on
+           four blocks at the contrast 1/10
+   STEP 2  each factor's mean: 1 + lam (mu - m)/m for the bet above, 1 at mu = m and at most 1
+           for mu <= m; in blocks E[D R] = r1 - r0 and E[D (1 - R)] = r0 - r1 over the draw, and
+           both increments are at least -1, reached at a corner
+   STEP 3  Ville's inequality, exactly: over every path of 10 Bernoulli(1/3) draws at m = 1/3,
+           and of 8 at a mean 1/4 below it, P(max_t E_t >= c) <= 1/c at c = 2, 5, 40, and
+           E[E_n] = 1 at the null's mean, < 1 below it; over every draw of 7 blocks whose
+           contrast is m, E[E_n] = 1 on both sides and Ville holds
+   STEP 4  each factor is nonincreasing and convex in m for the bet above, nondecreasing and
+           convex for the one below, so each side rejects the means on one side of a point; on
+           the stream of n ones the lower end at t = n is the root of
+           (1/12) sum_k (1 - lam_k + lam_k/m)^n = 2/alpha, to 30 digits at n = 10, 40 and 200
+   STEP 5  e-BH: on random e-values, each rejected e_k >= K/(alpha R), so 1/R <= alpha e_k/K,
+           the pointwise bound whose sum over the true nulls bounds the false discovery rate by
+           alpha (Wang and Ramdas 2022); the rejected set is the largest self-consistent one
+
+   Run: timeout 300 maxima --very-quiet -Q -b validation/betting_confidence_sequence.mac */
+
+display2d : false$
+fpprintprec : 16$
+pass(ok) := if ok then "(PASS)" else "(FAIL)"$
+
+bets : makelist(9/10 * 2^(-k), k, 0, 11)$
+mixture(w) := apply("+", w)/length(bets)$
+
+/* the e-process after each increment: the wealth per bet, multiplied up, then mixed */
+path(ys) := block([w : makelist(1, k, 1, length(bets)), out : []],
+  for y in ys do (
+    w : makelist(w[k]*(1 + bets[k]*y), k, 1, length(bets)),
+    out : endcons(mixture(w), out)),
+  out)$
+above(xs, m) := path(map(lambda([x], (x - m)/m), xs))$
+below(xs, m) := path(map(lambda([x], (m - x)/(1 - m)), xs))$
+
+/* STEP 1 */
+xs1 : [1, 0, 1, 1/2, 1, 3/4]$
+up1 : above(xs1, 1/3)$
+down1 : below(xs1, 3/4)$
+print("STEP 1  above 1/3 on [1, 0, 1, 1/2, 1, 3/4], the last:", last(up1), "=", float(last(up1)))$
+print("        every prefix:", float(up1))$
+print("        below 3/4, the last:", last(down1), "=", float(last(down1)))$
+print("        every prefix:", float(down1))$
+/* blocks: ran the candidate?, logged chance of the draw, read mean; candidate share rho = 2/5 */
+blocks1 : [[true, 2/5, 7/10], [false, 3/5, 1/2], [true, 2/5, 9/10], [false, 3/5, 1/5]]$
+weight(b) := if b[1] then 1/b[2] else -1/b[2]$
+floor1(b) := 1/(1 - (if b[1] then b[2] else 1 - b[2]))$
+bup1 : path(map(lambda([b], (weight(b)*b[3] - 1/10)/(floor1(b) + 1/10)), blocks1))$
+bdown1 : path(map(lambda([b], (weight(b)*(1 - b[3]) + 1/10)/(floor1(b) - 1/10)), blocks1))$
+print("        four blocks at the contrast 1/10, above:", last(bup1), "=", float(bup1))$
+print("        below:", last(bdown1), "=", float(bdown1))$
+s1 : every(lambda([e], ratnump(e) and e > 0), append(up1, down1, bup1, bdown1))
+     and length(up1) = 6 and length(bup1) = 4$
+print("STEP 1  every value an exact positive rational:", pass(s1))$
+
+/* STEP 2 */
+f2up : ratsimp((1 - p)*(1 + lam*(a - m)/m) + p*(1 + lam*(b - m)/m)
+               - (1 + lam*(((1 - p)*a + p*b) - m)/m))$
+f2down : ratsimp((1 - p)*(1 + lam*(m - a)/(1 - m)) + p*(1 + lam*(m - b)/(1 - m))
+                 - (1 + lam*(m - ((1 - p)*a + p*b))/(1 - m)))$
+dr : ratsimp(rho*(r1/rho) + (1 - rho)*(-r0/(1 - rho)))$
+dq : ratsimp(rho*((1 - r1)/rho) + (1 - rho)*(-(1 - r0)/(1 - rho)))$
+/* the corners: a baseline block that read 1 (D R) or 0 (D (1 - R)), at the floor -B */
+corner_up : ratsimp(((-1/(1 - rho))*1 - m)/(1/(1 - rho) + m))$
+corner_down : ratsimp(((-1/(1 - rho))*(1 - 0) + m)/(1/(1 - rho) - m))$
+/* and every other corner lies above -1, at sample rationals */
+corners(rh, mm) := [((1/rh)*0 - mm)/(1/(1 - rh) + mm), ((1/rh)*1 - mm)/(1/(1 - rh) + mm),
+                    ((-1/(1 - rh))*0 - mm)/(1/(1 - rh) + mm),
+                    ((1/rh)*1 + mm)/(1/(1 - rh) - mm), ((1/rh)*0 + mm)/(1/(1 - rh) - mm),
+                    ((-1/(1 - rh))*0 + mm)/(1/(1 - rh) - mm)]$
+s2c : every(lambda([c], c >= -1),
+            flatten(makelist(makelist(corners(rh, mm), mm, [-1, -1/2, 0, 3/10, 1]),
+                             rh, [1/10, 1/3, 1/2, 9/10])))$
+print("STEP 2  factor's mean less 1 + lam (mu - m)/m, above and below:", f2up, f2down,
+      "; E[D R], E[D (1 - R)] over the draw:", dr, dq, "; the floors' increments:", corner_up,
+      corner_down, pass(f2up = 0 and f2down = 0 and dr = r1 - r0 and dq = r0 - r1
+                       and corner_up = -1 and corner_down = -1 and s2c))$
+
+/* STEP 3: every path of n draws, each 1 with probability q, at the mean m */
+ville(n, q, m, side, levels) := block([crossed : makelist(0, c, levels), last_mean : 0,
+                                       bits, xs, e, prob],
+  for code : 0 thru 2^n - 1 do (
+    bits : makelist(mod(floor(code/2^i), 2), i, 0, n - 1),
+    prob : q^(apply("+", bits))*(1 - q)^(n - apply("+", bits)),
+    e : if side = up then above(bits, m) else below(bits, m),
+    last_mean : last_mean + prob*last(e),
+    crossed : makelist(crossed[i] + (if lmax(e) >= levels[i] then prob else 0),
+                       i, 1, length(levels))),
+  [last_mean, crossed])$
+levels : [2, 5, 40]$
+v3a : ville(10, 1/3, 1/3, up, levels)$
+v3b : ville(10, 1/3, 1/3, down, levels)$
+v3c : ville(8, 1/4, 1/3, up, levels)$
+v3d : ville(8, 5/12, 1/3, down, levels)$
+ok3(v, exact) := (if exact then v[1] = 1 else v[1] < 1)
+                 and every(lambda([i], v[2][i] <= 1/levels[i]), makelist(i, i, 1, 3))$
+print("STEP 3  10 draws at m = 1/3: E[E_n] above, below:", v3a[1], v3b[1],
+      "; P(max E >= 2, 5, 40):", float(v3a[2]), float(v3b[2]))$
+print("        8 draws at mean 1/4 (above) and 5/12 (below), m = 1/3: E[E_n]:", float(v3c[1]),
+      float(v3d[1]), "; P(max E >= 2, 5, 40):", float(v3c[2]), float(v3d[2]))$
+/* blocks: fixed read means with r1 - r0 = m, any dependence across blocks; the draw is random */
+/* a block's two increments at the contrast m: ran the candidate?, its read mean r */
+binc(ran, r, rh, m) := [((if ran then r/rh else -r/(1 - rh)) - m)/(1/(1 - rh) + m),
+                        ((if ran then (1 - r)/rh else -(1 - r)/(1 - rh)) + m)/(1/(1 - rh) - m)]$
+bville(n, rh, m, r0s, levels) := block([crossed : makelist(0, c, levels),
+                                        means : [0, 0], bits, prob, incs, ups, downs],
+  for code : 0 thru 2^n - 1 do (
+    bits : makelist(mod(floor(code/2^i), 2), i, 0, n - 1),
+    prob : rh^(apply("+", bits))*(1 - rh)^(n - apply("+", bits)),
+    incs : makelist(binc(is(bits[j] = 1), r0s[j] + (if bits[j] = 1 then m else 0), rh, m),
+                    j, 1, n),
+    ups : path(map(first, incs)), downs : path(map(second, incs)),
+    means : means + prob*[last(ups), last(downs)],
+    crossed : makelist(crossed[i] + (if lmax(append(ups, downs)) >= levels[i] then prob else 0),
+                       i, 1, length(levels))),
+  [means, crossed])$
+v3e : bville(7, 1/3, 1/5, [1/10, 3/10, 0, 1/2, 4/5, 1/5, 7/10], levels)$
+print("        7 blocks at rho = 1/3, contrast 1/5: E[E_n] above, below:", v3e[1],
+      "; P(either side's max >= 2, 5, 40):", float(v3e[2]))$
+/* the two sides together spend at most twice each level's 1/c */
+s3e : v3e[1] = [1, 1] and every(lambda([i], v3e[2][i] <= 2/levels[i]), makelist(i, i, 1, 3))$
+print("STEP 3 ", pass(ok3(v3a, true) and ok3(v3b, true) and ok3(v3c, false) and ok3(v3d, false)
+                    and s3e))$
+
+/* STEP 4: above, f + m = h > 0 and z + f = g >= 0; below, f - m = h and z + f = g */
+assume(lam > 0, lam < 1, g >= 0, h > 0)$
+fup : 1 + lam*(z - m)/(f + m)$
+fdown : 1 + lam*(z + m)/(f - m)$
+at_up(e) := ratsimp(subst([z = g - f, m = h - f], e))$
+at_down(e) := ratsimp(subst([z = g - f, m = f - h], e))$
+s4id : map(ratsimp, [at_up(fup) - (1 - lam + lam*g/h), at_down(fdown) - (1 - lam + lam*g/h)])$
+d1up : at_up(diff(fup, m))$
+d2up : at_up(diff(fup, m, 2))$
+d1down : at_down(diff(fdown, m))$
+d2down : at_down(diff(fdown, m, 2))$
+s4a : s4id = [0, 0] and is(d1up <= 0) and is(d2up >= 0) and is(d1down >= 0)
+      and is(d2down >= 0)$
+forget(lam > 0, lam < 1, g >= 0, h > 0)$
+print("STEP 4  a factor less 1 - lam + lam g/h, above and below:", s4id,
+      "; d/dm and d2/dm2 above:", d1up, d2up, "; below:", d1down, d2down, pass(s4a))$
+fpprec : 40$
+ones(n, m) := mixture(makelist((1 - bets[k] + bets[k]/m)^n, k, 1, length(bets)))$
+root4(n) := bf_find_root(ones(n, m) - 40, m, 1b-3, 1 - 1b-30)$
+r4 : map(root4, [10, 40, 200])$
+/* at the root the recursion reads 2/alpha = 40; and the root lies between the closed forms of
+   the largest bet alone, whose factor is the largest on a stream of ones: (1/12) f^n <= E_n <= f^n
+   with f = 1/10 + (9/10)/m, so m lies in [0.9/(480^(1/n) - 0.1), 0.9/(40^(1/n) - 0.1)] */
+check4 : map(lambda([n, r], bfloat(last(above(makelist(1, i, 1, n), r))) - 40), [10, 40, 200], r4)$
+bracket4 : map(lambda([n], bfloat([9/10/(480^(1/n) - 1/10), 9/10/(40^(1/n) - 1/10)])), [10, 40, 200])$
+print("STEP 4  lower end on n ones at alpha = 0.05, n = 10, 40, 200:", r4,
+      "; the recursion at it less 40:", check4, "; the largest bet's bracket:", bracket4,
+      pass(every(lambda([c], abs(c) < 1b-25), check4)
+           and every(lambda([r, b], b[1] < r and r < b[2]), r4, bracket4)))$
+
+/* STEP 5 */
+ebh(es, a) := block([K : length(es), sorted, r : 0],
+  sorted : sort(es, ">"),
+  for j : 1 thru K do if sorted[j] >= K/(a*j) then r : j,
+  if r = 0 then makelist(false, e, es) else map(lambda([e], is(e >= K/(a*r))), es))$
+selfconsistent(es, a, set) := block([R : length(sublist(set, identity)), K : length(es)],
+  R > 0 and every(lambda([e, s], not s or e >= K/(a*R)), es, set))$
+set_random_state(make_random_state(1209))$
+trial(K) := makelist(if random(3) = 0 then random(400)/(1 + random(4)) else random(20)/7, k, 1, K)$
+s5 : true$
+largest : true$
+for i : 1 thru 200 do block([K : 2 + random(9), es, set, R],
+  es : trial(K),
+  set : ebh(es, 1/10),
+  R : length(sublist(set, identity)),
+  if R > 0 then (
+    s5 : s5 and every(lambda([e, s], not s or 1/R <= (1/10)*e/K), es, set),
+    largest : largest and selfconsistent(es, 1/10, set)),
+  /* no larger set of the top R + j is self-consistent */
+  for j : 1 thru K - R do block([top : sort(es, ">")[R + j]],
+    largest : largest and not selfconsistent(es, 1/10, map(lambda([e], is(e >= top)), es))))$
+print("STEP 5  200 random e-value sets: each rejection's 1/R <= alpha e_k/K:", s5,
+      "; the set is the largest self-consistent one:", largest, pass(s5 and largest))$
