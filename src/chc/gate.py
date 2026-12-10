@@ -179,6 +179,15 @@ deployed increments do not change: there the candidate's weight has no bound fro
 centred e-value is on another scale than a plain one, and each of the gate's log records says
 which, under ``centred``.
 
+**The e-processes on their own** (*experimental*). :func:`betting_eprocess` returns the gate's
+e-process against a mean after every observation or block, for observations in ``[0, 1]`` or a
+:class:`BlockBatch`; :func:`confidence_sequence` reads off it the means no e-process has rejected,
+an interval that holds at any number of looks; and :func:`ebh` is the e-BH the gate reads over its
+zones. In blocks both read the gate's own block increments, so the interval is design-based as
+the gate's verdicts are. Each side of the sequence spends ``alpha / 2``, where a gate of one zone
+spends all of ``alpha`` on its DEPLOY: the lower end needs more evidence to pass ``delta`` than
+the DEPLOY does.
+
 A zone's channel is watched through per-decision drift e-values. :func:`channel_drift_evalues`
 reads them off the Gaussian dither a :class:`DecisionLog` records, and :class:`DriftAlarm` turns
 them into an alarm outside the gate as well. Once the channel has moved, :func:`channel_move`
@@ -196,7 +205,6 @@ high enough meets it, and :class:`ConformalHorizon` feeds that weight to a
 
 from __future__ import annotations
 
-import functools
 import logging
 import math
 from collections.abc import Iterable, Mapping
@@ -209,6 +217,15 @@ from numpy.typing import ArrayLike, NDArray
 from scipy import special
 from scipy.optimize import brentq
 
+from chc._eprocess import (
+    _BETS,
+    _ebh,
+    _epoch_weight,
+    _Evidence,
+    _log_eprocess,
+    _RestartEvidence,
+    _sequence,
+)
 from chc.claim import Claim, ClaimForm
 from chc.frames import _real_numbers
 from chc.misspecification import _mixture_weights
@@ -233,8 +250,11 @@ __all__ = [
     "Verdict",
     "ZoneBatch",
     "ZonePlan",
+    "betting_eprocess",
     "channel_drift_evalues",
     "channel_move",
+    "confidence_sequence",
+    "ebh",
 ]
 
 _log = logging.getLogger(__name__)
@@ -244,8 +264,6 @@ GateMode = Literal["shadow", "experiment", "deployed", "retired"]
 
 _Array = NDArray[np.float64]
 
-_BETS = 0.9 * 2.0 ** -np.arange(12)  # constant bets, mixed with equal weight
-_LOG_BETS = math.log(_BETS.size)
 _MATCH = 1e-6  # relative gap allowed between a logged propensity and the mode's
 _DRIFT_BETS = 2.0 ** -np.arange(8)  # |theta|, in residual scales per dither scale
 _DITHER_LEVEL = 1e-9  # a dither this far from its stated scale is a slip, not a draw
@@ -1923,101 +1941,6 @@ def _growth(mean: float, variance: float) -> float:
     return p * math.log(variance / (variance + mean * (1 + mean))) + (1 - p) * math.log1p(mean)
 
 
-def _ebh(log_e: _Array, alpha: float) -> NDArray[np.bool_]:
-    """e-BH on log e-values: each ``e_k >= K / (alpha r*)``, where
-    ``r* = max{r : e_(r) >= K / (alpha r)}`` and ``e_(r)`` is the ``r``-th largest."""
-    k = log_e.size
-    ranks = np.arange(1, k + 1)
-    ok = np.sort(log_e)[::-1] >= np.log(k / (alpha * ranks))
-    if not ok.any():
-        return np.zeros(k, dtype=bool)
-    r = int(np.max(ranks[ok]))
-    return log_e >= math.log(k / (alpha * r))
-
-
-def _epoch_weight(epoch: int) -> float:
-    return 0.9 if epoch == 1 else 0.1 / ((epoch - 1) * epoch)
-
-
-class _Evidence:
-    """A mixture over evidence epochs of mixtures over constant bets: one test supermartingale.
-
-    Epoch ``k`` carries weight ``0.9`` for ``k = 1`` and ``0.1 / ((k - 1) k)`` after, which sum to
-    1, and an epoch not yet opened counts at its initial value 1. A drift alarm zeroes the current
-    epoch -- a nonnegative supermartingale may always drop to zero -- and opens the next, so
-    evidence from before a change never supports a decision after it.
-    """
-
-    def __init__(self) -> None:
-        self.epoch = 1
-        self.log_wealth = np.zeros(_BETS.size)
-
-    def add(self, increments: _Array) -> None:
-        self.log_wealth += np.log1p(np.multiply.outer(increments, _BETS)).sum(axis=0)
-
-    def restart(self) -> None:
-        self.epoch += 1
-        self.log_wealth[:] = 0.0
-
-    @property
-    def log_mixture(self) -> float:
-        return float(functools.reduce(np.logaddexp, self.log_wealth)) - _LOG_BETS
-
-    @property
-    def log_value(self) -> float:
-        unopened = 0.1 / self.epoch  # the weights of every later epoch, summed
-        return float(
-            np.logaddexp(math.log(_epoch_weight(self.epoch)) + self.log_mixture, math.log(unopened))
-        )
-
-
-class _RestartEvidence:
-    """A deployed zone's rollback evidence started again every ``every`` increments and never
-    discarded: ``N_t = sum_k w_k E_k(t)``, ``E_k`` the mixture over constant bets started at
-    increment ``(k - 1) every``, 1 before it. Each ``E_k`` is a test supermartingale under the
-    rollback's null, and the weights sum to at most 1, so ``N_t`` is one test supermartingale, and
-    Ville's inequality bounds the chance that it ever reaches ``1 / alpha_harm`` by
-    ``alpha_harm``. Per bet the started e-processes add up to ``A_t = (A_(t-1) + w_t)(1 + lam
-    Y_t)``, ``w_t`` the weight of a start at ``t`` and 0 elsewhere, so the memory is one number a
-    bet however many starts there are.
-
-    The weights are the drift alarm's epochs', or, over a ``horizon``, ``1 / ceil(horizon /
-    every)`` for each start within it and none after it. A start not yet opened counts at its
-    initial value 1. A drift alarm retires a deployed zone, so this evidence is never started
-    again as an epoch."""
-
-    def __init__(self, every: int, horizon: int | None) -> None:
-        self.every = every
-        self.starts = None if horizon is None else -(-horizon // every)
-        self.read = 0  # increments read since the DEPLOY
-        self.opened = 0
-        self.log_wealth = np.full(_BETS.size, -np.inf)
-
-    def _weight(self, start: int) -> float:
-        return _epoch_weight(start) if self.starts is None else 1.0 / self.starts
-
-    def add(self, increments: _Array) -> None:
-        done = 0
-        while done < increments.size:
-            if self.read % self.every == 0 and (self.starts is None or self.opened < self.starts):
-                self.opened += 1
-                self.log_wealth = np.logaddexp(self.log_wealth, math.log(self._weight(self.opened)))
-            stop = min(increments.size, done + self.every - self.read % self.every)
-            terms = np.log1p(np.multiply.outer(increments[done:stop], _BETS))
-            self.log_wealth = self.log_wealth + terms.sum(axis=0)
-            self.read += stop - done
-            done = stop
-
-    @property
-    def log_value(self) -> float:
-        if self.starts is None:
-            unopened = 1.0 if self.opened == 0 else 0.1 / self.opened
-        else:
-            unopened = (self.starts - self.opened) / self.starts
-        mixture = float(functools.reduce(np.logaddexp, self.log_wealth)) - _LOG_BETS
-        return float(np.logaddexp(mixture, math.log(unopened))) if unopened > 0.0 else mixture
-
-
 class _Level:
     """The level a centred experiment reads each reward against: ``(1 - rho) m_new + rho m_base``,
     with ``m_new`` and ``m_base`` the rewards of the zone's earlier decisions in the experiment,
@@ -2216,6 +2139,208 @@ def _centred(
     below = np.maximum(c / rho, (1.0 - c) / (1.0 - rho))
     above = np.maximum((1.0 - c) / rho, c / (1.0 - rho))
     return x, below, above
+
+
+def _sides(
+    stream: ArrayLike | BlockBatch, burn_in: int
+) -> tuple[tuple[_Array, _Array], tuple[_Array, _Array], tuple[float, float]]:
+    """What the two one-sided e-processes read off ``stream``, as :func:`chc._eprocess._sequence`
+    takes them, and the range of the mean: an observation with the floors 0 and 1, or a block's
+    gate increments, ``D R`` and ``D (1 - R)``, each with the floor ``1 / (1 - rho)``."""
+    if isinstance(burn_in, bool) or not isinstance(burn_in, int | np.integer):
+        raise TypeError(f"burn_in must be a whole number, got {burn_in!r}")
+    if not isinstance(stream, BlockBatch):
+        if burn_in != 0:
+            raise ValueError(
+                f"burn_in = {burn_in} for a stream not in blocks: a burn-in is the start of a block"
+            )
+        x = _vector(stream, "stream")
+        if x.size and not (np.min(x) >= 0.0 and np.max(x) <= 1.0):
+            raise ValueError(f"observations must lie in [0, 1], got [{np.min(x)}, {np.max(x)}]")
+        return (x, np.zeros_like(x)), (-x, np.ones_like(x)), (0.0, 1.0)
+    periods = stream.reward.shape[1]
+    if not 0 <= burn_in < periods:
+        raise ValueError(
+            f"burn_in must lie in [0, {periods}), so that a block has a period to read, got"
+            f" {burn_in}"
+        )
+    if stream.logged.size and np.max(stream.logged) >= 1.0:
+        raise ValueError(
+            "a block logged at probability 1 was not drawn, so it reads no contrast: each block"
+            " must have drawn its policy with both policies possible"
+        )
+    rho = np.where(stream.candidate, stream.logged, 1.0 - stream.logged)  # the candidate's chance
+    weight = np.where(stream.candidate, 1.0 / rho, -1.0 / (1.0 - rho))
+    read = stream.reward[:, burn_in:].mean(axis=1)
+    floor = 1.0 / (1.0 - rho)
+    return (weight * read, floor), (weight * (1.0 - read), floor), (-1.0, 1.0)
+
+
+def betting_eprocess(
+    stream: ArrayLike | BlockBatch,
+    mean: float,
+    *,
+    alternative: Literal["greater", "less"] = "greater",
+    burn_in: int = 0,
+) -> _Array:
+    """The gate's betting e-process against a mean, after each observation or block.
+    *Experimental.*
+
+    For observations ``x_t`` in ``[0, 1]`` and a ``mean`` ``m`` in ``(0, 1)``, ``"greater"`` bets
+    that the mean exceeds ``m``. Each observation's increment is ``Y_t = (x_t - m) / m``, at least
+    -1, and the e-process is the gate's: the mixture, with equal weights, over the twelve constant
+    bets ``lam_k = 0.9 * 2^-k`` of ``prod_t (1 + lam_k Y_t)``. While each ``x_t``'s mean given the
+    past is at most ``m``, it is a test supermartingale, so by Ville's inequality it ever reaches
+    ``1 / alpha`` with probability at most ``alpha``: at any number of looks, whatever the law of
+    the observations and their dependence. ``"less"`` bets that the mean falls short of ``m``, on
+    ``Y_t = (m - x_t) / (1 - m)``, against the null that each mean is at least ``m``.
+
+    A :class:`BlockBatch` holds the blocks of an experiment on policies, each of which drew the
+    candidate with a probability ``rho`` in ``(0, 1)`` and logged the chance of its draw. There
+    ``mean`` is a contrast ``m`` in ``[-1, 1]``, and the e-process reads the gate's own block
+    increments: ``R``, the block's mean reward after its first ``burn_in`` periods, weighted by
+    ``D = 1 / rho`` where the block ran the candidate and ``D = -1 / (1 - rho)`` where it ran the
+    baseline. ``"greater"`` is the gate's DEPLOY e-process at the margin ``delta = m``, on
+    ``Y = (D R - m) / (1 / (1 - rho) + m)``, and ``"less"`` its harm e-process at ``delta_harm =
+    -m``, on ``Y = (D (1 - R) + m) / (1 / (1 - rho) - m)``. Given everything before a block, ``D R``
+    has mean the block's read mean under the candidate less that under the baseline, whatever the
+    rewards' dependence: the only randomness the argument uses is the design's draw (see
+    :mod:`chc.gate`). The nulls are that every block's contrast, so read, is at most ``m``, or at
+    least ``m``.
+
+    The recursion, the null's mean of each factor and Ville's bound are checked in exact rationals
+    in ``validation/betting_confidence_sequence.mac``.
+
+    Args:
+        stream: observations in ``[0, 1]``, one per time, or a :class:`BlockBatch`.
+        mean: the mean the null is read at; in blocks, the contrast.
+        alternative: ``"greater"`` or ``"less"``.
+        burn_in: the periods at the start of each block that are not read; blocks only.
+
+    Returns:
+        The e-process after each observation or block, ``inf`` past ``exp(709)``, where a float
+        overflows.
+
+    Raises:
+        ValueError: on observations outside ``[0, 1]`` or not finite, a ``mean`` outside ``(0,
+            1)``, or in blocks outside ``[-1, 1]``, an ``alternative`` that is neither, a block
+            logged at probability 1, which its design did not draw, or a ``burn_in`` that leaves no
+            period of a block or is set for a stream not in blocks.
+        TypeError: on a ``burn_in`` that is not a whole number.
+    """
+    above, below, _ = _sides(stream, burn_in)
+    blocks = isinstance(stream, BlockBatch)
+    if not (-1.0 <= mean <= 1.0 if blocks else 0.0 < mean < 1.0):
+        within = "[-1, 1] for a contrast of blocks" if blocks else "(0, 1) for a stream"
+        raise ValueError(f"mean must lie in {within}, got {mean}")
+    if alternative == "greater":
+        values, floor = above
+        increments = (values - mean) / (floor + mean)
+    elif alternative == "less":
+        values, floor = below
+        increments = (values + mean) / (floor - mean)
+    else:
+        raise ValueError(f'alternative must be "greater" or "less", got {alternative!r}')
+    with np.errstate(over="ignore"):
+        return np.exp(_log_eprocess(increments))
+
+
+def ebh(e_values: ArrayLike, alpha: float = 0.05) -> NDArray[np.bool_]:
+    """e-BH: which of ``K`` nulls to reject, from one e-value each, with the expected share of
+    wrong rejections among those made at most ``alpha``, under any dependence between the
+    e-values (Wang and Ramdas 2022, JRSSB 84(3), 822-852). *Experimental.*
+
+    It rejects each null whose e-value is at least ``K / (alpha r)``, ``r`` the largest rank at
+    which the ``r``-th largest e-value is at least ``K / (alpha r)``, and none where no rank is.
+    A rejected null's e-value is at least ``K / (alpha R)``, ``R`` the rejections, so its share
+    ``1 / R`` of them is at most ``alpha e / K``; summed over the true nulls, whose e-values have
+    mean at most 1, the share is at most ``alpha`` in expectation
+    (``validation/betting_confidence_sequence.mac``). :class:`DeploymentGate` reads it over its
+    zones at every read.
+
+    Args:
+        e_values: one non-negative e-value per null; ``inf`` is one.
+        alpha: the bound on the expected share of wrong rejections.
+
+    Returns:
+        One boolean per null, ``True`` where it is rejected.
+
+    Raises:
+        ValueError: on e-values that are not a vector, NaN or negative, or an ``alpha`` outside
+            ``(0, 1)``.
+    """
+    if not 0.0 < alpha < 1.0:
+        raise ValueError(f"alpha must lie in (0, 1), got {alpha}")
+    e = np.array(_real_numbers(e_values, "e_values"), dtype=np.float64)
+    if e.ndim != 1:
+        raise ValueError(f"e_values must be a vector, got shape {e.shape}")
+    if np.isnan(e).any() or (e < 0.0).any():
+        raise ValueError("e-values must be non-negative numbers, inf allowed")
+    with np.errstate(divide="ignore"):
+        return _ebh(np.log(e), alpha)
+
+
+def confidence_sequence(
+    stream: ArrayLike | BlockBatch,
+    alpha: float = 0.05,
+    *,
+    burn_in: int = 0,
+    resolution: float = 1e-3,
+) -> tuple[_Array, _Array]:
+    """After each observation or block, the means no betting e-process has rejected: a confidence
+    sequence. *Experimental.*
+
+    ``lower`` is the largest mean at which :func:`betting_eprocess`'s ``"greater"`` e-process has
+    reached ``2 / alpha``, at that observation or before, and ``upper`` the smallest at which its
+    ``"less"`` one has. While every observation's mean given the past is ``mu``, both e-processes
+    at ``mu`` are test supermartingales, so by Ville's inequality the chance that ``[lower,
+    upper]`` ever leaves ``mu`` out is at most ``alpha``, ``alpha / 2`` on each side: the interval
+    may be read after every observation and acted on whenever it says so. It is the betting
+    confidence sequence of Waudby-Smith and Ramdas (2024, JRSSB 86(1), 1-27), read with the gate's
+    bets. Each side also holds on its own composite null: where every mean is at most ``mu``,
+    ``lower`` ever passes ``mu`` with probability at most ``alpha / 2``, and ``upper`` likewise
+    where every mean is at least ``mu``. Each factor of the first e-process is nonincreasing in the
+    mean and each of the second nondecreasing (``validation/betting_confidence_sequence.mac``), so
+    the means not rejected form an interval. A mean once rejected stays rejected, and the ends only
+    move inward, as a running intersection's do.
+
+    For a :class:`BlockBatch` the sequence is for the contrast, the candidate's read mean less the
+    baseline's, and is read off the gate's own e-processes: ``lower`` from the DEPLOY e-process
+    at each margin, ``upper`` from the harm e-process. It is design-based: it holds whatever the
+    rewards' dependence, as long as every block's contrast given the blocks before is the same, as
+    it is where the burn-in covers the plant's carryover (see :mod:`chc.gate`).
+
+    The means are read on a grid with steps of at most ``resolution``, and each end is rounded
+    outward to it, so the exact set lies within ``[lower, upper]``; it is never narrower than one
+    step. A ``lower`` above ``upper`` says that no mean is left: the mean moved, or the
+    one-in-``1 / alpha`` event happened. Not covered: observations without a known bound, a ratio
+    of two means, and an outcome that arrives after the next look.
+
+    Args:
+        stream: observations in ``[0, 1]``, one per time, or a :class:`BlockBatch`.
+        alpha: the chance that the sequence ever leaves the mean out.
+        burn_in: the periods at the start of each block that are not read; blocks only.
+        resolution: the largest step of the grid the means are read on.
+
+    Returns:
+        ``(lower, upper)``, one entry each per observation or block: ``0`` and ``1``, or in
+        blocks ``-1`` and ``1``, while nothing is rejected.
+
+    Raises:
+        ValueError: on what :func:`betting_eprocess` refuses in ``stream`` and ``burn_in``, an
+            ``alpha`` outside ``(0, 1)``, or a ``resolution`` outside ``(0, 0.5]``.
+        TypeError: on a ``burn_in`` that is not a whole number.
+    """
+    if not 0.0 < alpha < 1.0:
+        raise ValueError(f"alpha must lie in (0, 1), got {alpha}")
+    if not 0.0 < resolution <= 0.5:
+        raise ValueError(f"resolution must lie in (0, 0.5], got {resolution}")
+    above, below, ends = _sides(stream, burn_in)
+    span = ends[1] - ends[0]
+    grid = np.linspace(*ends, math.ceil(span / resolution - 1e-9) + 1)
+    if not isinstance(stream, BlockBatch):
+        grid = grid[1:-1]  # a mean of 0 or 1 is one no increment can be scaled at
+    return _sequence(above, below, grid, ends, alpha)
 
 
 @dataclass

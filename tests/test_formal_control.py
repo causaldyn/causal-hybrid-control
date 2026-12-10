@@ -988,28 +988,36 @@ def test_closed_loop_confounding_bound_is_monotone_in_gamma(low, high, horizon, 
     sign=st.sampled_from([-1.0, 1.0]),
     horizon=st.integers(1, 40),
 )
+@example(drift=0.625, effect=1.0, gain=2.0**-49, gamma=2.0, sign=1.0, horizon=9)
 def test_closed_loop_confounding_bound_holds_on_a_confounded_loop(
     drift, effect, gain, gamma, sign, horizon
 ) -> None:
     """lipschitz_rollout.v rollout_error_bound at rate L_x + L_u L_pi: an Euler loop u = k x on a
-    plant whose effect is off by Delta(Gamma) stays within the tube of eps = |u|_max Delta."""
+    plant whose effect is off by Delta(Gamma) stays within the tube of eps = |u|_max Delta.
+
+    The loops run in floats, and a step of either one rounds it by at most 1.2 eps of its state:
+    the plant's step is ``x (1 + dt (a + b))`` in five roundings, three of them on ``|dt (a + b)|
+    <= 0.3`` against a factor of at least 0.7. The gap at step k is the true one within ``2 k eps``
+    of the larger state, and the slack is twice that."""
     rate = abs(drift) + abs(effect) * abs(gain)
     assume(rate == 0.0 or rate >= 1e-3)  # below, test_closed_loop_confounding_bound_at_a_tiny_rate
     dt, gap = 0.05, 0.6
     delta = confounding_robust_inflation(gap, 0.0, gamma)
     model = plant = 1.0
-    gaps, actions = [], []
+    gaps, actions, states = [], [], []
     for _ in range(horizon):
         actions.append(gain * plant)
         model = model + dt * ((drift + effect * gain) * model)
         plant = plant + dt * ((drift + effect * gain) * plant + sign * delta * gain * plant)
         gaps.append(abs(plant - model))
+        states.append(max(abs(plant), abs(model)))
     magnitude = max(abs(u) for u in actions)
-    for k, gap_k in enumerate(gaps, start=1):
+    rounding = 4.0 * float(np.finfo(float).eps)
+    for k, (gap_k, state) in enumerate(zip(gaps, states, strict=True), start=1):
         bound = confounding_robust_closed_loop_bound(
             abs(drift), abs(effect), abs(gain), 0.0, magnitude, gap, gamma, dt, k
         )
-        assert gap_k <= bound * (1 + 1e-9) + 1e-15
+        assert gap_k <= bound * (1 + 1e-9) + rounding * k * state
 
 
 def test_closed_loop_confounding_bound_at_a_tiny_rate() -> None:
