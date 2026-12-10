@@ -31,6 +31,10 @@
            0.001000053526891461 and 176.627704067942, where the floor is 0.971, and at 1e-6 and
            1e6, where it is 1 - 1.4e-5: g at 1e-12, 1e-6 and 1e-3, to 40 digits, are the test's
            anchors
+   STEP 13 the curvature of a four-period schedule on a Hill of slope 0.49 through a geometric
+           kernel of retention 0.008 and length 104, whose tail carries the spend down to 1e-213,
+           where the Hill's curvature passes a double: the sum over the 107 periods, at 60 digits,
+           is the test's anchor, and the periods from 30 on hold below 3.3e-28 of each entry
 
    Run: timeout 300 maxima --very-quiet -b validation/response_curves.mac */
 
@@ -253,3 +257,25 @@ block([fpprec : 40, r],
     for x in [rationalize(1.0e-12), rationalize(1.0e-6), rationalize(1.0e-3)] do
       print("richards, s =", pair[1], ", nu =", pair[2], ": g(", float(x), ") =",
             bfloat((r(x) - r(0))/(1 - r(0))))))$
+print("=== STEP 13: a schedule's curvature through a fast kernel's tail ===")$
+/* the doubles exactly; the series is the four periods' spend and the kernel's 103 after them */
+block([fpprec : 60, r, kk, m, coef, len : 104, spend, total, w, adstock, c2, entry, tail, share : 0],
+  r : rationalize(0.00824646336428906),
+  kk : rationalize(114.97607030573143),
+  m : rationalize(0.49188204031246996),
+  coef : rationalize(224.6),
+  spend : map(rationalize, [42.256, 41.909, 41.909, 54.116]),
+  total : sum(r^l, l, 0, len - 1),
+  w : lambda([l], if l < 0 or l >= len then 0 else r^l/total),
+  adstock : lambda([t], sum(w(t - u)*spend[u + 1], u, 0, min(t, 3))),
+  c2 : lambda([x], block([q : bfloat(x/kk)^m],
+    m*q*((m - 1) - (m + 1)*q)/((1 + q)^3*bfloat(x)^2))),
+  entry : lambda([i, j, start], coef*sum(c2(adstock(t))*bfloat(w(t - i)*w(t - j)), t, start, len + 2)),
+  for i : 0 thru 3 do block([row : []],
+    for j : 0 thru 3 do (
+      row : endcons(entry(i, j, 0), row),
+      share : max(share, abs(entry(i, j, 30)/last(row)))),
+    print("schedule curvature, row", i, ":", map(lambda([v], printf(false, "~,20e", v)), row))),
+  print("schedule curvature: the periods from 30 on hold at most", printf(false, "~,3e", share),
+        "of an entry"))$
+
