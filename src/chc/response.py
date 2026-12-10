@@ -236,20 +236,31 @@ def _first_turned(gap: Callable[[float], float], low: float, high: float) -> flo
 
 
 def _off_zero(base: Array, exponent: Array) -> Array:
-    """``base``, but a machine epsilon where it is 0 and the power of it is not above 0."""
-    epsilon = jnp.finfo(jnp.result_type(base, exponent)).eps
-    return jnp.where((base == 0.0) & (exponent <= 0.0), epsilon, base)
+    """``base``, but a machine epsilon where it is 0 and the power of it is not above 0, and, where
+    the power is below 0, no nearer zero than the base at which it reaches ``eps * max``."""
+    info = jnp.finfo(jnp.result_type(base, exponent))
+    below = exponent < 0.0
+    # eps * max leaves the slope room to multiply the power by its exponent and the tangents
+    floor = jnp.where(below, (info.eps * info.max) ** (1.0 / jnp.where(below, exponent, -1.0)), 0.0)
+    return jnp.where((base == 0.0) & (exponent <= 0.0), info.eps, jnp.maximum(base, floor))
 
 
 @jax.custom_jvp
 def _power(base: Array, exponent: Array) -> Array:
-    """``base ** exponent`` for ``base >= 0``, with every slope of it finite at a zero base.
+    """``base ** exponent`` for ``base >= 0``, with every slope of it finite at and near zero.
 
     A power below 1 rises from zero with an infinite slope, and the chain rule multiplies that by
     whatever zero meets it into ``nan``: a period no spend reaches, the slope of ``spend / K`` in
     ``K`` at zero spend. Each slope is a power one lower, so a power not above 0 at a zero base,
     which only a slope meets, is read a machine epsilon off zero, where it is finite. A positive
     power is exact at zero, and so is every slope that is finite there.
+
+    Near zero a power below 0 passes the largest double before the base reaches it: the curvature
+    of a Hill of slope 0.49 at ``z = 1e-215``, where a fast kernel's tail leaves a plan's spend, is
+    ``z^-1.51``, about ``1e325``. The tangents that meet it there are small enough that the product
+    is finite, but ``inf`` times them is not, and a zero tangent makes it ``nan``. Such a power is
+    read at the base where it is ``eps * max``; a power at or above 0, the curve's own value, stays
+    exact.
     """
     return _off_zero(base, exponent) ** exponent
 

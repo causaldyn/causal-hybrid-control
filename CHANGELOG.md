@@ -153,6 +153,16 @@ experimental may change in any minor release (`docs/api/index.md`).
   their largest entry and the tube by 1.2e-14 of itself; the schedule and every certificate field
   are the same bit for bit, but the experimental `tube_per_log_spread`, whose entries move by at
   most 8e-9, 1.5e-4 of one of its smallest, 5.4e-5.
+- **`allocate(schedule=True)` plans a curve steep at zero spend through a fast kernel's tail.** A
+  kernel of retention 0.008 carries a plan's spend into the 103 periods after it at down to
+  `1e-213` of it, where a Hill of slope 0.49 has a curvature of `z^-1.51`, about `1e325`, past a
+  double. The curvature of the schedule there is a sum of terms below `1e-100`, but `inf` times a
+  tangent made it nan, and the Newton polish raised `LinAlgError`; mixdyn's `plan_flighting` met
+  it on a posterior draw. The producer was `chc.response`'s power, whose slopes the 0.10.0 fix kept
+  finite at a zero base only: a power below 0 is now read no nearer zero than the base where it
+  reaches `eps * max`. A curve's own value, a power above 0, is unchanged, and so is a slope
+  anywhere it is finite and below `eps * max`. The schedule's curvature agrees with Maxima's sum
+  over the 107 periods at 60 digits within 6.2e-16 (`validation/response_curves.mac`, STEP 13).
 
 ### Documentation
 
