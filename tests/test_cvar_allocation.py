@@ -1294,7 +1294,10 @@ def test_a_weighted_split_never_loses_to_the_reference_in_its_weighted_worst_sha
 def test_the_weighted_worst_shares_weights_read_its_mean(data, size, level):
     """With the readings' own weights the worst share's: none above a reading's weight over the
     level, summing to 1, their mean of the gains the weighted worst share's, which is Rockafellar
-    and Uryasev's. A reading of weight 0 takes none of it."""
+    and Uryasev's. A reading of weight 0 takes none of it.
+
+    Below the least normal double a product's rounding error is half a subnormal's spacing, not a
+    share of the product, as in the unweighted test: ``_cvar`` reads ``[5e-324]`` at 0.5 as 0."""
     gain = np.array(data.draw(st.lists(st.floats(-1e3, 1e3), min_size=size, max_size=size)))
     raw = np.array(data.draw(st.lists(st.floats(0.0, 1.0), min_size=size, max_size=size)))
     if not np.any(raw > 0.0):
@@ -1306,7 +1309,31 @@ def test_the_weighted_worst_shares_weights_read_its_mean(data, size, level):
     assert np.all(taken[weights == 0.0] == 0.0)
     assert taken.sum() == pytest.approx(1.0, rel=1e-12, abs=0.0)
     scale = float(np.abs(gain).max()) or 1.0
-    assert taken @ gain == pytest.approx(_cvar(gain, level, weights), rel=1e-9, abs=1e-12 * scale)
+    # each side takes half a spacing a product, and _cvar's division by the level scales its sum
+    underflow = (size * (1.0 + 1.0 / level) + 1.0) * np.finfo(float).smallest_subnormal
+    tolerance = 1e-12 * scale + underflow
+    assert taken @ gain == pytest.approx(_cvar(gain, level, weights), rel=1e-9, abs=tolerance)
     assert _cvar(gain, level, weights) == pytest.approx(
-        _weighted_tail(gain, weights, level), rel=1e-9, abs=1e-12 * scale
+        _weighted_tail(gain, weights, level), rel=1e-9, abs=tolerance
     )
+
+
+@pytest.mark.parametrize(
+    ("gains", "raw", "level"), [([5e-324], [0.0], 0.5), ([0.0, 5e-324], [1.0, 1.0], 1.0)]
+)
+def test_the_weighted_worst_share_of_subnormal_gains(gains, raw, level):
+    """Hypothesis's two failures under the relative bound alone: ``_cvar`` reads 0 where the
+    weights' mean reads ``5e-324``, half a spacing apart."""
+    test_the_weighted_worst_shares_weights_read_its_mean.hypothesis.inner_test(
+        _Draws([gains, raw]), len(gains), level
+    )
+
+
+class _Draws:
+    """A fixed ``st.data()``: each ``draw`` returns the next list."""
+
+    def __init__(self, draws):
+        self._draws = iter(draws)
+
+    def draw(self, _strategy):
+        return list(next(self._draws))

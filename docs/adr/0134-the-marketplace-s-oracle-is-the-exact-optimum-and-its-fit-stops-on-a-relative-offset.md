@@ -157,3 +157,7 @@ moved an attractiveness by up to 0.59.
 - **`scipy.special.lambertw` for the floor shares.** Rejected: its argument
   `beta*congestion*exp(beta*(mu + value))` overflows where the share is near 1 and underflows
   where it is below the smallest float; Newton's method on the log share does neither.
+- **A concave programme in the shares.** None exists, because the shares one budget buys are not
+  a convex set: at zero values and three zones, (4/5, 1/10, 1/10) and its mirror cost one budget
+  and their midpoint costs `log(81/32)/beta` more, for every `beta` and congestion
+  (`validation/exact_congestion_allocation.mac`, step 8).
