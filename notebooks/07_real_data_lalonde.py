@@ -33,11 +33,28 @@ DATA = pathlib.Path("data")
 DATA.mkdir(exist_ok=True)
 
 
+MIRROR = {"nsw_dw": "nsw_mixtape", "cps_controls": "cps_mixtape"}
+
+
 def load(name: str) -> pd.DataFrame:
-    """Load a Dehejia-Wahba .dta, downloading to a local (git-ignored) cache on first use."""
+    """Load a Dehejia-Wahba .dta, downloading to a local (git-ignored) cache on first use.
+
+    Where NBER's host does not answer, the same rows come from Rdatasets' copy (`causaldata`),
+    stored as float32, as the .dta stores them, so every number below is the same to the bit."""
     path = DATA / f"{name}.dta"
     if not path.exists():
-        urllib.request.urlretrieve(f"http://users.nber.org/~rdehejia/data/{name}.dta", path)
+        try:
+            urllib.request.urlretrieve(f"http://users.nber.org/~rdehejia/data/{name}.dta", path)
+        except OSError:
+            path.unlink(missing_ok=True)
+            url = (
+                f"https://vincentarelbundock.github.io/Rdatasets/csv/causaldata/{MIRROR[name]}.csv"
+            )
+            df = pd.read_csv(url).drop(columns="rownames")
+            df = df.rename(columns={"educ": "education", "hisp": "hispanic", "marr": "married"})
+            df.astype({c: "float32" for c in df.columns if c != "data_id"}).to_stata(
+                path, write_index=False
+            )
     return pd.read_stata(path)
 
 
