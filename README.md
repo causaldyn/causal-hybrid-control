@@ -64,6 +64,21 @@ over 12 seeds `predictive-omitted`'s regret is `13734.15 [13732.48, 13735.81]` a
 `predictive-all`'s is `-0.00 [-0.00, 0.00]`
 ([benchmarks](https://causaldyn.github.io/causal-hybrid-control/benchmarks/)).
 
+## A worked decision
+
+[An incentive budget by zone and day-part](https://causaldyn.github.io/causal-hybrid-control/case-studies/incentive-budget/)
+takes `chc`'s three steps, identify, plan and certify, on one decision, on a plant `chc`
+wrote to confound it: an operator raised
+incentives and prices whenever a zone's demand rose, and the plan spends a budget to bring one
+zone's open requests down a schedule while its neighbours keep their supply. With the confounders
+adjusted, the plan cost more than the plan fitted on the logs as they stand under one of the
+plant's two matching laws (1.7, an interval clear of zero) and less under the other (1.1, an
+interval that holds zero), where it also cost 7.5 less than an even split of the same money: on
+cost, de-confounding did not clearly pay. The certificate trusted no step of either plan on any of
+the 40 logs, and the plant bore it out: both plans crossed a supply floor on nearly every log, where
+the even split never did. With the shocks declared latent, nothing in the logs identifies the
+effect, and `prescribe` returns no schedule at all.
+
 ## Install
 
 ```bash
