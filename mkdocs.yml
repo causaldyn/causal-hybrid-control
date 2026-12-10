@@ -76,6 +76,7 @@ nav:
       - The sensitivity level Γ: concepts/gamma.md
       - The dtype policy: concepts/dtype-policy.md
       - An economic objective: concepts/economic-objective.md
+      - Confidence sequences: concepts/confidence-sequences.md
   - Tutorials:
       - tutorials/index.md
       - tutorials/00_start_here.md

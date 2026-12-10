@@ -134,6 +134,7 @@ failures, when the tests were first written (names relative to `chc`):
 | `barrier_feasibility.v` | `barrier` | `test_formal_control.py` |
 | `barrier_feasibility_lift.v` | `sensitivity` | `test_formal_control.py` |
 | `barrier_room.mac` | `plan._barrier_room` | `test_formal_seams.py` |
+| `betting_confidence_sequence.mac` | `gate.betting_eprocess`, `gate.confidence_sequence`, `gate.ebh` | `test_gate_eprocess.py` |
 | `c2_end_to_end.mac` | `regret.end_to_end_c2_certificate` | `test_formal_regret_b.py` |
 | `c2_end_to_end.v` | `regret.ce_explicit_constant_certificate`, `regret.end_to_end_c2_certificate` | `test_formal_regret_a.py, test_formal_regret_b.py` |
 | `capped_exploration.v` | `regret.capped_exploration_policy` | `test_formal_regret_a.py` |

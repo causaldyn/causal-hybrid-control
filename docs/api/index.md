@@ -71,7 +71,7 @@ fare plans of causaldyn-bench's Track R
 ([ADR 0179](https://github.com/causaldyn/causal-hybrid-control/blob/main/docs/adr/0179-an-economic-value-is-planned-only-where-it-is-concave.md)).
 They may change or be withdrawn in any minor release. Pin an exact version if you depend on one.
 
-122 entries in modules of other tiers are experimental on the same terms, for the same
+125 entries in modules of other tiers are experimental on the same terms, for the same
 reason. An entry is a name, `Class.member` for a field or a method, `function(argument=)` for an
 argument, or a value or key in quotes:
 
@@ -109,7 +109,8 @@ argument, or a value or key in quotes:
   `ChannelMove.keep_or_replan`, `KeepOrReplan`,
   `BlockBatch`, `GateConfig.alpha_futility`, `GateConfig.block_length`, `GateConfig.burn_in`,
   `GateConfig.check_burn_in`, `GateConfig.centred`, `GateConfig.rollback_baseline_share`,
-  `GateConfig.rollback_restart`, `GateConfig.rollback_horizon`, `DeploymentGate.claim`;
+  `GateConfig.rollback_restart`, `GateConfig.rollback_horizon`, `DeploymentGate.claim`,
+  `betting_eprocess`, `ebh`, `confidence_sequence`;
 - `chc.estimators`: `IV2SLS.estimate["instrument_relevance"]`;
 - `chc.regret`: `minimax_regret_move`, `MinimaxRegretMove`, `MoveRule`;
 - `chc.barrier`: `exit_probability`, `ExitProbability`, `QuadraticBarrier`,
