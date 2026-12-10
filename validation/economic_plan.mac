@@ -1,0 +1,163 @@
+/* An economic value planned under a guardrail on a horizon's sum: its closed forms.
+
+   chc.economic.economic_plan maximises a value whose period k reads
+       a_k' y_k + b_k' u_k + u_k' C_k y_k
+   over the levers u, the outcomes over the horizon affine in them, y = y0 + G u.  Stacked, with K
+   the block diagonal of the C_k, the value is
+       V(u) = a' y0 + (G' a + b + K y0)' u + u' K G u,
+   so its Hessian is K G + (K G)', and V is concave where that is negative semidefinite.  The
+   planner refuses where its largest eigenvalue is positive, and otherwise certifies its plan by the
+   gap of STEP 6.  Checked here:
+     STEP 1  the condensation and its Hessian, on two periods of two levers and two outcomes;
+     STEP 2  one zone whose riders are affine in the price: the revenue-optimal factor lies inside
+             the box, with and without an outcome's and a lever's own value;
+     STEP 3  two coupled zones: the stationary point, inside the box, and the Hessian's
+             eigenvalues;
+     STEP 4  the same zones under a guardrail on their riders that binds, solved through its
+             Lagrangian, and no point of a grid of the feasible set above it;
+     STEP 5  a revenue convex in the price, and one indefinite through the zones' cross effects
+             though each zone's own is concave: the largest eigenvalue the planner refuses by;
+     STEP 6  the gap the certificate reads: it bounds V* - V(u) at plans off the optimum, at any
+             multiplier, and vanishes at the optimum with its own.
+
+   Consumed by chc.economic.economic_plan; tests/test_economic.py reads the numbers printed here.
+
+   Run: timeout 300 maxima --very-quiet -Q -b validation/economic_plan.mac */
+
+display2d : false$
+print("================================================================")$
+print("AN ECONOMIC VALUE UNDER A GUARDRAIL: CLOSED FORMS")$
+print("================================================================")$
+
+lo : 3/5$  hi : 2$
+inbox(v) := every(lambda([x], is(lo < x and x < hi)), v)$
+
+/* ===== STEP 1: the condensation ===== */
+print("=== STEP 1: V(u) = a'y0 + (G'a + b + K y0)'u + u'K G u, and its Hessian K G + (K G)' ===")$
+u : transpose(matrix([u1, u2, u3, u4]))$
+y0 : transpose(matrix([p1, p2, p3, p4]))$
+a : transpose(matrix([a1, a2, a3, a4]))$
+b : transpose(matrix([b1, b2, b3, b4]))$
+G : genmatrix(g, 4, 4)$
+/* period 1 holds levers and outcomes 1-2, period 2 holds 3-4: C_k pairs a period's own */
+K : matrix([k11, k12, 0, 0], [k21, k22, 0, 0], [0, 0, k33, k34], [0, 0, k43, k44])$
+y : y0 + G . u$
+direct : expand((transpose(a) . y + transpose(b) . u
+  + (u1*(k11*y[1, 1] + k12*y[2, 1]) + u2*(k21*y[1, 1] + k22*y[2, 1]))
+  + (u3*(k33*y[3, 1] + k34*y[4, 1]) + u4*(k43*y[3, 1] + k44*y[4, 1]))))$
+condensed : expand((transpose(a) . y0 + transpose(transpose(G) . a + b + K . y0) . u
+  + transpose(u) . (K . G) . u))$
+residual1 : ratsimp(direct - condensed)$
+print("STEP 1a the period-by-period value less the condensed one:", residual1)$
+print("STEP 1a", if residual1 = 0 then "(PASS)" else "(FAIL)")$
+hess1 : hessian(direct, [u1, u2, u3, u4])$
+residual1b : ratsimp(hess1 - (K . G + transpose(K . G)))$
+print("STEP 1b the Hessian less K G + (K G)' is zero:",
+  is(residual1b = zeromatrix(4, 4)))$
+print("STEP 1b", if residual1b = zeromatrix(4, 4) then "(PASS)" else "(FAIL)")$
+
+/* ===== STEP 2: one zone ===== */
+print("=== STEP 2: one zone, riders y = alpha + beta u, the box [3/5, 2] ===")$
+alpha : 10$  beta : -5$  fare : 3$
+revenue(v) := fare*v*(alpha + beta*v)$
+u2a : rhs(solve(diff(revenue(v), v) = 0, v)[1])$
+print("STEP 2a revenue fare u y: u* =", u2a, "= -alpha/(2 beta); V* =", revenue(u2a),
+  "; V'' =", diff(revenue(v), v, 2))$
+print("STEP 2a", if u2a = -alpha/(2*beta) and inbox([u2a]) and diff(revenue(v), v, 2) < 0
+  then "(PASS)" else "(FAIL)")$
+worth : 1/2$  spend : -1$
+whole(v) := worth*(alpha + beta*v) + spend*v + fare*v*(alpha + beta*v)$
+u2b : rhs(solve(diff(whole(v), v) = 0, v)[1])$
+closed2b : -(worth*beta + spend + fare*alpha)/(2*fare*beta)$
+print("STEP 2b with a = 1/2 a rider and b = -1 a unit of the factor: u* =", u2b, "=",
+  float(u2b), "; V* =", whole(u2b), "=", float(whole(u2b)))$
+print("STEP 2b", if u2b = closed2b and inbox([u2b]) then "(PASS)" else "(FAIL)")$
+
+/* ===== STEP 3: two coupled zones ===== */
+print("=== STEP 3: two zones, y = alpha + B u, revenue c1 u1 y1 + c2 u2 y2 ===")$
+alpha2 : [10, 8]$  B : matrix([-5, 1], [2, -4])$  c2 : [3, 2]$
+riders(v1, v2) := [alpha2[1] + B[1, 1]*v1 + B[1, 2]*v2, alpha2[2] + B[2, 1]*v1 + B[2, 2]*v2]$
+V3(v1, v2) := block([r : riders(v1, v2)], c2[1]*v1*r[1] + c2[2]*v2*r[2])$
+H3 : hessian(V3(v1, v2), [v1, v2])$
+eig3 : first(eigenvalues(H3))$
+top3 : lmax(eig3)$
+print("STEP 3a Hessian", H3, " eigenvalues", eig3, "; the largest", top3, "=", float(top3))$
+print("STEP 3a", if ratsimp(top3 - (-23 + 7*sqrt(2))) = 0 and is(top3 < 0)
+  then "(PASS)" else "(FAIL)")$
+stationary3 : solve([diff(V3(v1, v2), v1) = 0, diff(V3(v1, v2), v2) = 0], [v1, v2])[1]$
+u3 : [rhs(stationary3[1]), rhs(stationary3[2])]$
+V3star : V3(u3[1], u3[2])$
+print("STEP 3b u* =", u3, "=", float(u3), "; V* =", V3star, "=", float(V3star),
+  "; riders", riders(u3[1], u3[2]), "sum", apply("+", riders(u3[1], u3[2])))$
+print("STEP 3b", if u3 = [592/431, 690/431] and inbox(u3) and V3star = 14400/431
+  then "(PASS)" else "(FAIL)")$
+
+/* ===== STEP 4: the guardrail binds ===== */
+print("=== STEP 4: the same zones, riders y1 + y2 >= L = 10, solved through the Lagrangian ===")$
+L : 10$
+guard(v1, v2) := apply("+", riders(v1, v2)) - L$
+print("STEP 4a at STEP 3's optimum the riders sum to", apply("+", riders(u3[1], u3[2])),
+  "< L: the guardrail binds")$
+print("STEP 4a", if is(guard(u3[1], u3[2]) < 0) then "(PASS)" else "(FAIL)")$
+/* max V s.t. g >= 0: grad V + lam grad g = 0, g = 0, lam >= 0 */
+lagrange4 : solve([diff(V3(v1, v2), v1) + lam*diff(guard(v1, v2), v1) = 0,
+                   diff(V3(v1, v2), v2) + lam*diff(guard(v1, v2), v2) = 0,
+                   guard(v1, v2) = 0], [v1, v2, lam])[1]$
+u4 : [rhs(lagrange4[1]), rhs(lagrange4[2])]$
+lam4 : rhs(lagrange4[3])$
+V4star : V3(u4[1], u4[2])$
+print("STEP 4b u* =", u4, "=", float(u4), "; lambda* =", lam4, "=", float(lam4))$
+print("STEP 4b V* =", V4star, "=", float(V4star), "; riders sum", apply("+", riders(u4[1], u4[2])))$
+print("STEP 4b", if is(lam4 > 0) and inbox(u4) and guard(u4[1], u4[2]) = 0
+  then "(PASS)" else "(FAIL)")$
+grid : makelist(lo + k*(hi - lo)/70, k, 0, 70)$
+best4 : lmax(flatten(makelist(makelist(
+  if guard(s, t) >= 0 then float(V3(s, t)) else -inf, t, grid), s, grid)))$
+print("STEP 4c the largest V over a 1/50 grid of the feasible set =", best4, " <= V* =",
+  float(V4star))$
+print("STEP 4c", if is(best4 <= float(V4star) + 1e-12) then "(PASS)" else "(FAIL)")$
+
+/* ===== STEP 5: refused ===== */
+print("=== STEP 5: what the planner refuses: a positive largest eigenvalue ===")$
+alpha5 : 2$  beta5 : 3$
+V5(v) := fare*v*(alpha5 + beta5*v)$
+curvature5 : diff(V5(v), v, 2)$
+print("STEP 5a riders 2 + 3 u at the fare 3: V'' =", curvature5, "= 2 fare beta > 0; the",
+  "stationary point", -alpha5/(2*beta5), "is V's least; on the box V(3/5) =", V5(lo),
+  ", V(2) =", V5(hi))$
+print("STEP 5a", if curvature5 = 18 and is(V5(hi) > V5(lo)) then "(PASS)" else "(FAIL)")$
+B5 : matrix([-1, 4], [4, -1])$
+V5b(v1, v2) := v1*(10 + B5[1, 1]*v1 + B5[1, 2]*v2) + v2*(10 + B5[2, 1]*v1 + B5[2, 2]*v2)$
+H5 : hessian(V5b(v1, v2), [v1, v2])$
+eig5 : first(eigenvalues(H5))$
+print("STEP 5b fares 1, B =", B5, ": each zone's own curvature", H5[1, 1], H5[2, 2],
+  "; the Hessian's eigenvalues", eig5, "; the largest", lmax(eig5))$
+print("STEP 5b", if lmax(eig5) = 6 and H5[1, 1] < 0 and H5[2, 2] < 0 then "(PASS)" else "(FAIL)")$
+
+/* ===== STEP 6: the gap ===== */
+print("=== STEP 6: the gap the certificate reads, on STEP 4's problem ===")$
+/* L(v) = V(v) + lam g(v) is concave and at least V on the feasible set, so
+   V* <= max over the box of L <= L(u) + max over the box of grad L(u)'(v - u) */
+gradient6(v1, v2, l) := [diff(V3(s, t), s) + l*diff(guard(s, t), s),
+                         diff(V3(s, t), t) + l*diff(guard(s, t), t)]$
+gap6(v1, v2, l) := block([gr : subst([s = v1, t = v2], gradient6(v1, v2, l))],
+  l*guard(v1, v2) + sum(max(gr[j], 0)*(hi - [v1, v2][j]) + max(-gr[j], 0)*([v1, v2][j] - lo), j, 1, 2))$
+gap6a : ratsimp(gap6(u4[1], u4[2], lam4))$
+print("STEP 6a at the optimum with its multiplier the gap is", gap6a)$
+print("STEP 6a", if gap6a = 0 then "(PASS)" else "(FAIL)")$
+off6 : [1, 5/3]$
+print("STEP 6b at u = [1, 5/3], on the guardrail: V* - V(u) =", V4star - V3(off6[1], off6[2]),
+  "=", float(V4star - V3(off6[1], off6[2])))$
+gaps6 : makelist(ratsimp(gap6(off6[1], off6[2], l)), l, [0, 1/2, lam4, 2])$
+print("STEP 6b the gap at lambda = 0, 1/2, lambda*, 2:", gaps6, "=", float(gaps6))$
+print("STEP 6b", if every(lambda([v], is(v >= V4star - V3(off6[1], off6[2]))), gaps6)
+  then "(PASS)" else "(FAIL)")$
+slack6 : [1, 1]$
+gap6c : ratsimp(gap6(slack6[1], slack6[2], lam4))$
+print("STEP 6c at u = [1, 1], riders", apply("+", riders(1, 1)), "> L: V* - V(u) =",
+  V4star - V3(1, 1), "; the gap at lambda* =", gap6c, "=", float(gap6c))$
+print("STEP 6c", if is(gap6c >= V4star - V3(1, 1)) then "(PASS)" else "(FAIL)")$
+print("================================================================")$
+print("SUMMARY: the value condenses to a quadratic whose Hessian is K G + (K G)'; the optima")$
+print("inside the box and under the binding guardrail are exact; a positive largest")$
+print("eigenvalue is what the planner refuses by; the gap bounds V* - V(u) at any multiplier")$

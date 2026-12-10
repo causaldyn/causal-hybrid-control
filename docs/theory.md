@@ -195,6 +195,7 @@ failures, when the tests were first written (names relative to `chc`):
 | `doubly_robust.v` | `regret.doubly_robust_control_certificate` | `test_formal_regret_b.py` |
 | `dynamic_causal_mpc.mac` | `regret.dynamic_causal_regret_certificate` | `test_formal_regret_b.py` |
 | `dynamic_causal_mpc.v` | `regret.dynamic_causal_regret_certificate` | `test_formal_regret_b.py` |
+| `economic_plan.mac` | `economic._condense`, `economic._gap`, `economic.economic_plan` | `test_economic.py` |
 | `ensemble_control.mac` | `regret.ensemble_control_certificate` | `test_formal_regret_b.py` |
 | `ensemble_control.v` | `regret.ensemble_control_certificate` | `test_formal_regret_b.py` |
 | `envelope_nonconvexity.mac` | `response.Saturation.nonconvexity` | `test_formal_estimation.py` |
