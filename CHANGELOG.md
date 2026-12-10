@@ -43,6 +43,19 @@ experimental may change in any minor release (`docs/api/index.md`).
 - **`docs/schema/decision-record-v3.schema.json`**, the record `to_json` writes at schema version
   3, and the skill's refusal, in JSON Schema 2020-12. A test checks every record of the record
   suite against it: each conforms, and each key it declares is held by one of them.
+- **`evaluate_plan` and `certify_evaluation` read a schedule by `"dr"` and `"fqe"`**
+  (experimental), over episodes, as `"pdis"` does. `"fqe"` fits each step's Q backward by least
+  squares on the quadratic features of `(x, u)`, exact on a linear-Gaussian loop, and is certified
+  by each step's restricted chi-square of the plan's law against the logger's over those
+  features; it reads no weight, so it evaluates a deterministic schedule directly. `"dr"` adds
+  each step's temporal-difference residual of that fit under `"pdis"`'s weights, and is certified
+  as `"pdis"` is. Both intervals are the delta method's over independent episodes, the fit's own
+  influence included. Over 500 logs of 3000 episodes of five steps on the tests' market, each
+  covered a schedule's value on 0.942 to 0.956 of them, nominal 0.95, at a median width 0.34 to
+  0.72 times `"pdis"`'s with the model's correction trusted, its narrowest. Off the class, on a
+  plant that clips the action, `"dr"` missed a deterministic schedule's value on every log, where
+  `"pdis"`'s default interval held it. `Prescription.evaluate` still reads `"pdis"` alone, and no
+  existing number moves (ADR 0177).
 - **`chc.gate.confidence_sequence`, `betting_eprocess` and `ebh`** (experimental), the gate's
   evidence read on its own. `betting_eprocess` returns the gate's betting e-process against a mean
   after every observation in `[0, 1]`, or every block of a `BlockBatch`. `confidence_sequence`

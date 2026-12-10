@@ -1,0 +1,182 @@
+/* chc.evaluation's "fqe" and "dr" over a schedule: the exact finite-horizon value, the fixed
+   point of backward fitted Q, the doubly robust value under smoothed weights, and the weights of
+   fitted Q's interval.
+
+   One state and one action: x' = a x + b u + c + w with w ~ N(0, v); the plan at step t is
+   u ~ N(K_t x + k_t, s), deterministic at s = 0; the stage cost is (q (x - r_t)^2 + rho u^2) / 2,
+   chc.cost's halved quadratic against a target per state; episodes start from x_0 ~ N(m0, S0)
+   and run H steps. The logger is u ~ N(Kb x + kb, sb).
+
+   F1  The exact value. Backward: V_H = 0, Q_t(x, u) = c_t(x, u) + E V_{t+1}(x'), V_t(x) =
+       E_{u ~ pi_t} Q_t(x, u), each quadratic, and J = E V_0(x_0). Forward: the state's mean and
+       variance carried by the Lyapunov recursion, and J = sum_t E c_t. The two agree as
+       polynomials in every symbol at H = 3.
+   F2  Fitted Q's fixed point. The target c_t + V_{t+1}(x') has conditional mean Q_t(x, u), a
+       quadratic, so its least-squares projection onto (1, x, u, x^2, x u, u^2) under any law with
+       a nonsingular Gram returns Q_t's coefficients: here under the logger's law at each step,
+       with a randomised plan, in exact rationals. Backward fitted Q is exact on this class.
+   F3  The doubly robust value of a deterministic plan read through weights smoothed by tau^2,
+       with the fitted Q of the plan itself: for a fit Q_t + D_t, D_t any quadratic,
+       E V^_0(x_0) + sum_t E_{pi_tau}[c_t + V^_{t+1}(x') - Q^_t(x, u)] = J - tau^2 sum_t (D_t's
+       coefficient of u^2), as polynomials at H = 2. With the fit right it is J for every tau, so
+       nothing is subtracted; the smoothing's error is the product of tau^2 and the fit's. The
+       weights alone read J + tau^2 sum_t (rho / 2 + b^2 P_{t+1}), the model's tau^2 beta that
+       "pdis" subtracts.
+   F4  Fitted Q's interval. Its estimate is a weighted mean of the costs, with weights
+       w_t = nu_t' G_t^-1 phi(z_t), G_t the logger's Gram at step t and nu_{t+1}' =
+       nu_t' G_t^-1 E_b[phi(z_t) psi_{t+1}(x_{t+1})'], psi the features' mean under the plan's
+       action. That nu is the plan's own feature mean at every step, checked in exact rationals
+       at H = 3, so the influence of an episode is V_0(x_0) - J + sum_t w_t (c_t + V_{t+1}(x') -
+       Q_t(z_t)), and E_b[w_t^2] = nu_t' G_t^-1 nu_t is the restricted chi-square, plus one, the
+       certificate reads. It equals 1 + d' Sb^-1 d + tr((M Sb^-1 - I)^2) / 2, d the plan's mean
+       of (x, u) less the logger's, M the plan's covariance plus d d', Sb the logger's: the
+       Hermite basis of the logger's law, a second route to the same number.
+   F5  The numbers tests/test_evaluation.py pins: J, and each step's restricted chi-square plus
+       one, at the rational point of F2 to F4 with the deterministic plan.
+
+   Run: timeout 300 maxima --very-quiet -Q -b validation/schedule_fitted_q.mac */
+
+display2d : false$
+ratprint : false$
+fpprec : 40$
+
+stage(t, x, u, rs) := (q*(x - rs[t + 1])^2 + rho*u^2)/2$
+/* E over w ~ N(0, v) of a polynomial in W */
+ew(e) := block([p : expand(e)], subst(W = 0, p) + coeff(p, W, 2)*v)$
+/* E over u ~ N(mu, s) of a polynomial of degree two in U */
+eu(e, mu, s) := block([p : expand(e)], subst(U = mu, p) + coeff(p, U, 2)*s)$
+/* E over x ~ N(m, S) of a polynomial of degree two in X */
+ex(e, m, S) := block([p : expand(e)], subst(X = m, p) + coeff(p, X, 2)*S)$
+/* every entry of a matrix is 0 */
+zero_entries(M) := every(lambda([y], is(y = 0)), flatten(args(M)))$
+
+/* The backward recursion: Q_t in (X, U), V_t in X, for gains Ks, offsets ks, spread s, targets rs */
+backward(n, Ks, ks, s, rs) := block([Vn : 0, Qs : [], Vs : [0], Qt, Vt],
+  for t : n - 1 step -1 thru 0 do (
+    Qt : expand(stage(t, X, U, rs) + ew(subst(X = a*X + b*U + c + W, Vn))),
+    Vt : expand(eu(Qt, Ks[t + 1]*X + ks[t + 1], s)),
+    Qs : cons(Qt, Qs), Vs : cons(Vt, Vs), Vn : Vt),
+  [Qs, Vs])$
+
+forward(n, Ks, ks, s, rs) := block([m : m0, S : S0, total : 0, f],
+  for t : 0 thru n - 1 do (
+    f : a + b*Ks[t + 1],
+    total : total + (q*((m - rs[t + 1])^2 + S)
+                     + rho*((Ks[t + 1]*m + ks[t + 1])^2 + Ks[t + 1]^2*S + s))/2,
+    [m, S] : [f*m + b*ks[t + 1] + c, f^2*S + b^2*s + v]),
+  total)$
+
+/* ---------- F1 ---------- */
+[Q3, V3] : backward(3, [K0, K1, K2], [k0, k1, k2], s, [r0, r1, r2])$
+J_back : ex(V3[1], m0, S0)$
+J_fwd : forward(3, [K0, K1, K2], [k0, k1, k2], s, [r0, r1, r2])$
+f1 : ratsimp(J_back - J_fwd)$
+print("F1 backward value less forward value at H = 3, every symbol free (expect 0):", f1,
+      if f1 = 0 then "(PASS)" else "(FAIL)")$
+
+/* ---------- the rational point ---------- */
+point : [a = 4/5, b = 1/2, c = 1/10, v = 1/20, q = 2, rho = 2/5, m0 = 1, S0 = 1/5]$
+Kp : [-1/2, -2/5, -3/10]$
+kp : [1/5, 1/10, 0]$
+rp : [1/2, 0, -1/2, 1]$
+Kb : -3/10$
+kb : 1/10$
+sb : 1/4$
+
+/* the law of (x, u) at each step: x ~ N(m, S), u ~ N(G x + o, sp), as a mean and a covariance */
+laws(n, Gs, os, sp) := block([m : m0, S : S0, out : [], f],
+  for t : 0 thru n - 1 do (
+    out : endcons([[m, Gs[t + 1]*m + os[t + 1]],
+                   matrix([S, Gs[t + 1]*S], [Gs[t + 1]*S, Gs[t + 1]^2*S + sp])], out),
+    f : a + b*Gs[t + 1],
+    [m, S] : [f*m + b*os[t + 1] + c, f^2*S + b^2*sp + v]),
+  out)$
+/* E[X^i U^j] of a Gaussian (x, u), read off its moment generating function */
+moment(law, i, j) := block([mu : law[1], Sg : law[2], mgf],
+  mgf : exp(mu[1]*s1 + mu[2]*s2
+            + (Sg[1, 1]*s1^2 + 2*Sg[1, 2]*s1*s2 + Sg[2, 2]*s2^2)/2),
+  ratsimp(subst([s1 = 0, s2 = 0], diff(mgf, s1, i, s2, j))))$
+expect(poly, law) := block([p : expand(poly)],
+  sum(sum(coeff(coeff(p, X, i), U, j)*moment(law, i, j), j, 0, 4 - i), i, 0, 4))$
+phi : [1, X, U, X^2, X*U, U^2]$
+gram(law) := genmatrix(lambda([i, j], expect(phi[i]*phi[j], law)), 6, 6)$
+featmean(law) := transpose(matrix(makelist(expect(phi[i], law), i, 1, 6)))$
+coefs(Qt) := block([p : expand(Qt)],
+  transpose(matrix([subst([X = 0, U = 0], p), coeff(subst(U = 0, p), X, 1),
+                    coeff(subst(X = 0, p), U, 1), coeff(p, X, 2), coeff(coeff(p, X, 1), U, 1),
+                    coeff(p, U, 2)])))$
+
+/* ---------- F2 ---------- */
+spr : 1/25$
+[Q3r, V3r] : subst(point, backward(3, Kp, kp, spr, rp))$
+logger_laws : subst(point, laws(3, [Kb, Kb, Kb], [kb, kb, kb], sb))$
+f2 : makelist(block([Vn, y, law, theta],
+  Vn : if t = 2 then 0 else V3r[t + 2],
+  y : expand(subst(point, stage(t, X, U, rp)) + subst(point, ew(subst(X = a*X + b*U + c + W, Vn)))),
+  law : logger_laws[t + 1],
+  theta : invert(gram(law)) . transpose(matrix(makelist(expect(phi[i]*y, law), i, 1, 6))),
+  ratsimp(theta - coefs(Q3r[t + 1]))), t, 0, 2)$
+print("F2 the projection on the logger's law less Q_t's coefficients, t = 0, 1, 2 (expect 0):",
+      f2, if every(zero_entries, f2) then "(PASS)" else "(FAIL)")$
+
+/* ---------- F3 ---------- */
+D(t) := d0[t] + dx[t]*X + du[t]*U + dxx[t]*X^2 + dxu[t]*X*U + duu[t]*U^2$
+[Q2, V2] : backward(2, [K0, K1], [k0, k1], 0, [r0, r1])$
+fitted : makelist(expand(Q2[t + 1] + D(t)), t, 0, 1)$
+vhat(t) := if t = 2 then 0 else expand(subst(U = [K0, K1][t + 1]*X + [k0, k1][t + 1], fitted[t + 1]))$
+/* E under the smoothed plan of a function of (x_t, u_t, x_{t+1}): x_t ~ N(m, S),
+   u_t = K x + k + E with E ~ N(0, tau2), x_{t+1} = a x + b u + c + W */
+smoothed_terms() := block([m : m0, S : S0, total : 0, f, g, Kt, kt],
+  for t : 0 thru 1 do (
+    Kt : [K0, K1][t + 1], kt : [k0, k1][t + 1],
+    g : stage(t, X, U, [r0, r1]) + subst(X = a*X + b*U + c + W, vhat(t + 1)) - fitted[t + 1],
+    g : ew(g),
+    g : eu(g, Kt*X + kt, tau2),
+    total : total + ex(g, m, S),
+    f : a + b*Kt,
+    [m, S] : [f*m + b*kt + c, f^2*S + b^2*tau2 + v]),
+  total)$
+dr : ex(vhat(0), m0, S0) + smoothed_terms()$
+J2 : ex(V2[1], m0, S0)$
+f3 : ratsimp(dr - J2 + tau2*(duu[0] + duu[1]))$
+print("F3 doubly robust less (J - tau^2 sum duu) at H = 2, every symbol free (expect 0):", f3,
+      if f3 = 0 then "(PASS)" else "(FAIL)")$
+J2tau : forward(2, [K0, K1], [k0, k1], tau2, [r0, r1])$
+/* sum_t (rho/2 + b^2 P_{t+1}), P_{t+1} the curvature of V_{t+1}, P_2 = 0 */
+beta2 : sum(rho/2 + b^2*coeff(V2[t + 2], X, 2), t, 0, 1)$
+f3b : ratsimp(J2tau - J2 - tau2*beta2)$
+print("F3 the smoothed plan's value less J less tau^2 beta (expect 0):", f3b,
+      if f3b = 0 then "(PASS)" else "(FAIL)")$
+
+/* ---------- F4 ---------- */
+plan_laws : subst(point, laws(3, Kp, kp, 0))$
+/* psi(x') for the deterministic plan at step t + 1, each entry a polynomial in (X, U) after the
+   plant's noise is integrated out */
+psi_next(t) := block([xn : a*X + b*U + c + W, un],
+  un : Kp[t + 2]*xn + kp[t + 2],
+  map(lambda([e], subst(point, ew(e))), [1, xn, un, xn^2, xn*un, un^2]))$
+nus : makelist(featmean(plan_laws[t + 1]), t, 0, 2)$
+grams : makelist(gram(logger_laws[t + 1]), t, 0, 2)$
+f4 : makelist(block([law : logger_laws[t + 1], ps : psi_next(t), M],
+  M : genmatrix(lambda([i, j], expect(phi[i]*ps[j], law)), 6, 6),
+  ratsimp(transpose(transpose(nus[t + 1]) . invert(grams[t + 1]) . M) - nus[t + 2])), t, 0, 1)$
+print("F4 nu_t' G_t^-1 M_t less the plan's feature mean at t + 1, t = 0, 1 (expect 0):", f4,
+      if every(zero_entries, f4) then "(PASS)" else "(FAIL)")$
+chis : makelist(ratsimp((transpose(nus[t + 1]) . invert(grams[t + 1]) . nus[t + 1])), t, 0, 2)$
+hermite_form(lp, lb) := block([d, Sbi, Mm],
+  d : transpose(matrix(lp[1] - lb[1])),
+  Sbi : invert(lb[2]),
+  Mm : lp[2] + d . transpose(d),
+  ratsimp(1 + (transpose(d) . Sbi . d) + mat_trace((Mm . Sbi - ident(2))^^2)/2))$
+f4b : makelist(ratsimp(chis[t + 1] - hermite_form(plan_laws[t + 1], logger_laws[t + 1])), t, 0, 2)$
+print("F4 nu' G^-1 nu less the Hermite form, t = 0, 1, 2 (expect 0):", f4b,
+      if f4b = [0, 0, 0] then "(PASS)" else "(FAIL)")$
+
+/* ---------- F5 ---------- */
+[Q3d, V3d] : subst(point, backward(3, Kp, kp, 0, rp))$
+J3 : ratsimp(subst(point, ex(V3d[1], m0, S0)))$
+J3f : ratsimp(subst(point, forward(3, Kp, kp, 0, rp)))$
+print("F5 J at the rational point, deterministic plan:", J3, " =", bfloat(J3),
+      if J3 = J3f then "(PASS: forward agrees)" else "(FAIL)")$
+print("F5 restricted chi-square plus one, t = 0, 1, 2:", chis)$
+print("F5 as decimals:", map(bfloat, chis))$
