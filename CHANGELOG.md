@@ -130,6 +130,11 @@ experimental may change in any minor release (`docs/api/index.md`).
 
 ### Fixed
 
+- `validation/run_all.sh` fails a derivation that does not finish in time. It ignored
+  `timeout`'s status, so a derivation cut off counted as complete, and SBCL can ignore SIGTERM
+  inside a long simplification, so the run hung instead: `allocation_decision_weight.mac` STEP 2b
+  under a local Maxima 5.50post. `timeout` now follows with SIGKILL after 30 s, and
+  `RUN_ALL_TIMEOUT` sets the limit (900 s).
 - **`prescribe(dither=)`'s check refuses a draw of zeros under the spline nuisance.** The
   instrument's relevance read its push as the first stage's fit of the actions less the
   nuisances' fit of that: two fits of one span of the states, in the spline's raw truncated
