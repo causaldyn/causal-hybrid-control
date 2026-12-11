@@ -1,0 +1,55 @@
+/* Planning through an input dead time by a predictor shift: the shift is the optimum of the
+   plant augmented by its action history.
+
+   Setting (chc.delay.predictor_shift). x[t+1] = a x[t] + b u[t-1]: the action issued at t acts
+   one step later. The augmented state is z = (x[t], u[t-1]), z+ = AA z + BB u[t], AA = [[a, b],
+   [0, 0]], BB = [0, 1]', stage cost q x^2 + r u^2.
+
+     STEP 1  the delay-free gain K0 of x+ = a x + b u at the same q and r, by the Riccati fixed
+             point in 40 digits: K0 = 1.36237033001814...
+     STEP 2  the augmented Riccati fixed point's gain kaug equals the predictor form
+             K0 (a, b): u[t] = -K0 (a x[t] + b u[t-1]) = -K0 xhat[t+1].
+     STEP 3  the predictor itself: for any lag L and any issued actions, the state L steps on is
+             a^L x + sum_j a^(L-1-j) b u_j, which is what rolling the model through them returns;
+             at L = 3, symbolic.
+*/
+display2d : false$
+fpprec : 40$
+
+/* ===== STEP 1 ===== */
+print("=== STEP 1: the delay-free gain ===")$
+a : 9/10$ b : 1/2$ q : 1$ r : 1/10$
+p : bfloat(q)$
+for i : 1 thru 400 do p : bfloat(q + a^2*p - (a*b*p)^2/(r + b^2*p))$
+k0 : bfloat(a*b*p/(r + b^2*p))$
+pres : bfloat(q + a^2*p - (a*b*p)^2/(r + b^2*p) - p)$
+print("STEP 1 K0 =", k0, "Riccati residual", pres)$
+print("STEP 1", if abs(pres) < 1b-35 and abs(k0 - 1.3623703300181457b0) < 1b-15
+      then "(PASS)" else "(FAIL)")$
+
+/* ===== STEP 2 ===== */
+print("=== STEP 2: the augmented gain is the shifted delay-free gain ===")$
+AA : matrix([a, b], [0, 0])$ BB : matrix([0], [1])$ QQ : matrix([q, 0], [0, 0])$
+PP : bfloat(QQ)$
+for i : 1 thru 400 do
+  PP : bfloat(QQ + transpose(AA) . PP . AA
+       - (transpose(AA) . PP . BB) . (transpose(BB) . PP . AA)/(r + (transpose(BB) . PP . BB)))$
+kaug : bfloat((transpose(BB) . PP . AA)/(r + (transpose(BB) . PP . BB)))$
+kpred : bfloat(k0*matrix([a, b]))$
+kdiff : bfloat(kaug - kpred)$
+print("STEP 2 kaug =", kaug, "K0 (a, b) =", kpred, "difference", kdiff)$
+print("STEP 2", if abs(kdiff[1, 1]) < 1b-35 and abs(kdiff[1, 2]) < 1b-35
+      and abs(kaug[1, 1] - 1.2261332970163311b0) < 1b-15
+      and abs(kaug[1, 2] - 0.6811851650090729b0) < 1b-15 then "(PASS)" else "(FAIL)")$
+
+/* ===== STEP 3 ===== */
+print("=== STEP 3: the predictor at lag 3 ===")$
+kill(a, b)$
+advance(x, u) := a*x + b*u$
+rolled : advance(advance(advance(x0, u1), u2), u3)$
+closed : a^3*x0 + a^2*b*u1 + a*b*u2 + b*u3$
+r3 : ratsimp(rolled - closed)$
+print("STEP 3 rolled less the closed form:", r3)$
+print("STEP 3", if r3 = 0 then "(PASS)" else "(FAIL)")$
+
+print("the predictor shift: STEP 1-3")$

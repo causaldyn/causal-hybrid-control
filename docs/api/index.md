@@ -71,7 +71,7 @@ fare plans of causaldyn-bench's Track R
 ([ADR 0179](https://github.com/causaldyn/causal-hybrid-control/blob/main/docs/adr/0179-an-economic-value-is-planned-only-where-it-is-concave.md)).
 They may change or be withdrawn in any minor release. Pin an exact version if you depend on one.
 
-129 entries in modules of other tiers are experimental on the same terms, for the same
+131 entries in modules of other tiers are experimental on the same terms, for the same
 reason. An entry is a name, `Class.member` for a field or a method, `function(argument=)` for an
 argument, or a value or key in quotes:
 
@@ -122,6 +122,7 @@ argument, or a value or key in quotes:
   `causal_plan(outer=)`, `certify_safety(drift_error=)`, `BarrierConstraint.drift_error`,
   `SafetyCertificate.drift_error`, `CausalPlan.claim`, `SafetyCertificate.claim`,
   `PlanRegretBound.claim`;
+- `chc.delay`: `predictor_shift`, `PredictorShift`;
 - `chc.mpc`: `RecedingHorizon.inner`, `RecedingHorizon.outer`.
 
 ## Research
