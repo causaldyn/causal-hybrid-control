@@ -167,7 +167,7 @@ experimental may change in any minor release (`docs/api/index.md`).
   `ivmodels` 0.10.0 on the same logs is the oracle, run apart from the library
   (`validation/dither_check_size.py`).
 
-## [1.7.1] — 2026-12-10
+## [1.7.1] — 2026-12-11
 
 A patch release of one fix, so that mixdyn can raise its floor past it.
 
