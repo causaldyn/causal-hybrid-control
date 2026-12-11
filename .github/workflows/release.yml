@@ -93,28 +93,33 @@ jobs:
           name: sbom
           path: sbom/
 
-  # main's CI on the tagged commit, read rather than run again: a tag can name a commit that main's
-  # CI never ran on, or did not pass on, and then nothing is published. A tag pushed while that run
-  # is still going waits for it.
+  # The CI of main, or of the tag's maintenance branch maint/X.Y, on the tagged commit, read rather
+  # than run again: a tag can name a commit that CI never ran on, or did not pass on, and then
+  # nothing is published. A patch release is cut from maint/X.Y, whose commits main's CI never sees.
+  # A tag pushed while that run is still going waits for it.
   ci:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     permissions:
       actions: read
     steps:
-      - name: Require main's CI to have passed on this commit
+      - name: Require CI to have passed on this commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          version=${GITHUB_REF_NAME#v}
+          maint="maint/${version%.*}"
           while :; do
-            runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main \
-              --event push --commit "$GITHUB_SHA" --json status,conclusion,url)
+            runs=$(for branch in main "$maint"; do
+                gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch "$branch" \
+                  --event push --commit "$GITHUB_SHA" --json status,conclusion,url
+              done | jq -s add)
             echo "$runs" | jq -r '.[] | "\(.status) \(.conclusion) \(.url)"'
             if echo "$runs" | jq -e 'any(.[]; .conclusion == "success")' > /dev/null; then
               exit 0
             fi
             if ! echo "$runs" | jq -e 'any(.[]; .status != "completed")' > /dev/null; then
-              echo "main's CI has not passed on $GITHUB_SHA: tag a commit it passed on"
+              echo "CI on main or $maint has not passed on $GITHUB_SHA: tag a commit it passed on"
               exit 1
             fi
             sleep 60
