@@ -9,6 +9,12 @@ experimental may change in any minor release (`docs/api/index.md`).
 
 ### Added
 
+- **`chc.research.effect_box`**, `box_readings`: a channel coefficient known only to an interval
+  becomes one reading per corner of the box, for `minimax_allocate` and `cvar_allocate`. Regret is
+  convex in the coefficients, so the worst over the box sits at a corner and the minimax split
+  over the corners is the minimax split over the box. `validation/effect_box_vertex.mac` derives
+  two Michaelis-Menten channels' best return in closed form and its convexity. More than six open
+  intervals (64 readings) are refused.
 - **`chc.economic`** (experimental), a planner for an economic value under guardrails on a
   horizon's sums. A period's value is `a_k'y_k + b_k'u_k + u_k'C_k y_k` (`BilinearValue`): what an
   outcome is worth, what a lever is worth or costs, and what a lever times an outcome is worth,

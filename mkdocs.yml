@@ -162,6 +162,7 @@ nav:
           - api/research/benchmark.md
           - api/research/causal_bench.md
           - api/research/deep_galerkin.md
+          - api/research/effect_box.md
           - api/research/epidemic.md
           - api/research/flagship.md
           - api/research/galerkin.md

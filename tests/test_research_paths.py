@@ -44,7 +44,7 @@ WHOLE = (
 )
 SPLIT = ("regret", "games", "residual")
 # Written in the research tier from the start: no old path to retire.
-BORN = ("stepwise_confounding",)
+BORN = ("effect_box", "stepwise_confounding")
 
 
 def _defined(module: str) -> set[str]:
