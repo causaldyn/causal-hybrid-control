@@ -7,7 +7,7 @@ experimental may change in any minor release (`docs/api/index.md`).
 
 ## [Unreleased]
 
-## [1.7.1] — 2026-12-10
+## [1.7.1] — 2026-12-11
 
 A patch release of one fix, so that mixdyn can raise its floor past it.
 
