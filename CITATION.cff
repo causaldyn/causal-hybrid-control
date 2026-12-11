@@ -13,7 +13,7 @@ repository-code: "https://github.com/causaldyn/causal-hybrid-control"
 doi: "10.5281/zenodo.21737789"
 license: Apache-2.0
 version: 1.7.1
-date-released: "2026-12-10"
+date-released: "2026-12-11"
 abstract: >-
   Physics-structured dynamics with a learned causal residual, controlled by constrained optimal
   control and MPC, and hedged on offline confounded data by an explicit pessimism and support
