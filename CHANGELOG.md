@@ -7,6 +7,23 @@ experimental may change in any minor release (`docs/api/index.md`).
 
 ## [Unreleased]
 
+## [1.7.1] — 2026-12-10
+
+A patch release of one fix, so that mixdyn can raise its floor past it.
+
+### Fixed
+
+- **`allocate(schedule=True)` plans a curve steep at zero spend through a fast kernel's tail.** A
+  kernel of retention 0.008 carries a plan's spend into the 103 periods after it at down to
+  `1e-213` of it, where a Hill of slope 0.49 has a curvature of `z^-1.51`, about `1e325`, past a
+  double. The curvature of the schedule there is a sum of terms below `1e-100`, but `inf` times a
+  tangent made it nan, and the Newton polish raised `LinAlgError`; mixdyn's `plan_flighting` met
+  it on a posterior draw. The producer was `chc.response`'s power, whose slopes the 0.10.0 fix kept
+  finite at a zero base only: a power below 0 is now read no nearer zero than the base where it
+  reaches `eps * max`. A curve's own value, a power above 0, is unchanged, and so is a slope
+  anywhere it is finite and below `eps * max`. The schedule's curvature agrees with Maxima's sum
+  over the 107 periods at 60 digits within 6.2e-16 (`validation/response_curves.mac`, STEP 13).
+
 ## [1.7.0] — 2026-12-05
 
 A default changes, as 1.6.0 announced, so a minor release. `GateConfig.rollback_restart` is 250
@@ -9298,6 +9315,7 @@ as interventions, not correlations.
 - **Tooling** — `src`-layout, `uv`-managed, `py.typed`; `ruff` + astral `ty` gates; CI test matrix on
   Python 3.12 / 3.13 / 3.14.
 
+[1.7.1]: https://github.com/causaldyn/causal-hybrid-control/releases/tag/v1.7.1
 [1.7.0]: https://github.com/causaldyn/causal-hybrid-control/releases/tag/v1.7.0
 [1.6.0]: https://github.com/causaldyn/causal-hybrid-control/releases/tag/v1.6.0
 [1.5.0]: https://github.com/causaldyn/causal-hybrid-control/releases/tag/v1.5.0

@@ -19,6 +19,7 @@ from scipy.optimize import minimize, minimize_scalar
 
 import chc.allocation
 from chc._allocation.curves import _bounded
+from chc._allocation.schedule import _Schedule, _schedule_curvature
 from chc.allocation import (
     MarginalReturnTarget,
     ReturnTarget,
@@ -183,6 +184,52 @@ def test_a_channel_without_carryover_on_a_curve_steep_at_zero_spend_is_planned()
     )
     assert plan.worth >= -best.fun * (1 - 1e-12)
     assert plan.spend[0] == pytest.approx(best.x, rel=1e-5)
+
+
+def test_a_fast_kernel_s_tail_leaves_the_schedule_s_curvature_finite():
+    """A geometric kernel of retention 0.008 carries a plan's spend into its 103 periods after it at
+    down to ``1e-213``, where a Hill below slope 1 has a curvature past the largest double; the
+    schedule's curvature was nan there and the Newton polish raised. The anchor is Maxima's sum over
+    the 107 periods at 60 digits (validation/response_curves.mac, STEP 13); the periods from 30 on
+    hold below ``3.3e-28`` of each entry."""
+    hill = Hill(114.97607030573143, 0.49188204031246996)
+    channel = Channel(
+        GeometricAdstock(0.00824646336428906, length=104, normalized=True), hill, 224.6
+    )
+    schedule = _Schedule((channel,), jnp.zeros((0, 1)))
+    grid = jnp.array([[42.256], [41.909], [41.909], [54.116]])
+    curvature = np.asarray(_schedule_curvature(schedule, grid)).reshape(4, 4)
+    anchor = [
+        [
+            -1.2812472588182862e-2,
+            -1.056511827540602e-4,
+            -8.712329824653784e-7,
+            -5.342576394354932e-9,
+        ],
+        [
+            -1.056511827540602e-4,
+            -1.2811696128012636e-2,
+            -1.0564928794059935e-4,
+            -6.478627453182802e-7,
+        ],
+        [
+            -8.712329824653784e-7,
+            -1.0564928794059935e-4,
+            -1.2811466355153999e-2,
+            -7.856249602997339e-5,
+        ],
+        [
+            -5.342576394354932e-9,
+            -6.478627453182802e-7,
+            -7.856249602997339e-5,
+            -9.526810774444807e-3,
+        ],
+    ]
+    np.testing.assert_allclose(curvature, anchor, rtol=1e-13, atol=0.0)
+    box = {"lower": np.full(1, 5.0), "upper": np.full(1, 400.0)}
+    plan = allocate((channel,), 600.0, 4, **box, schedule=True)
+    assert np.isfinite(plan.worth)
+    assert plan.schedule.sum() == pytest.approx(600.0, rel=1e-13)
 
 
 def test_an_s_curve_is_planned_to_the_best_split_and_the_bound_closes_on_it():
