@@ -33,7 +33,7 @@ one.
 
 **Stable means the stable tier.** The `Production/Stable` classifier and Semantic Versioning cover
 the [stable tier](https://causaldyn.github.io/causal-hybrid-control/api/#the-tiers) of the API
-reference: 158 of the 894 names the modules list in `__all__`, in 15 modules. The rest are
+reference: 158 of the 904 names the modules list in `__all__`, in 15 modules. The rest are
 evolving, experimental or research, each promising less, and each page of the reference states its
 tier.
 
@@ -63,6 +63,21 @@ here, none of them is a mediator or a collider. That is one seed of the pricing 
 over 12 seeds `predictive-omitted`'s regret is `13734.15 [13732.48, 13735.81]` and
 `predictive-all`'s is `-0.00 [-0.00, 0.00]`
 ([benchmarks](https://causaldyn.github.io/causal-hybrid-control/benchmarks/)).
+
+## A worked decision
+
+[An incentive budget by zone and day-part](https://causaldyn.github.io/causal-hybrid-control/case-studies/incentive-budget/)
+takes `chc`'s three steps, identify, plan and certify, on one decision, on a plant `chc`
+wrote to confound it: an operator raised
+incentives and prices whenever a zone's demand rose, and the plan spends a budget to bring one
+zone's open requests down a schedule while its neighbours keep their supply. With the confounders
+adjusted, the plan cost more than the plan fitted on the logs as they stand under one of the
+plant's two matching laws (1.7, an interval clear of zero) and less under the other (1.1, an
+interval that holds zero), where it also cost 7.5 less than an even split of the same money: on
+cost, de-confounding did not clearly pay. The certificate trusted no step of either plan on any of
+the 40 logs, and the plant bore it out: both plans crossed a supply floor on nearly every log, where
+the even split never did. With the shocks declared latent, nothing in the logs identifies the
+effect, and `prescribe` returns no schedule at all.
 
 ## Install
 
@@ -226,7 +241,7 @@ release is archived on Zenodo.
   author  = {Gradina, Ilia},
   title   = {causal-hybrid-control: physics-structured dynamics with a learned causal residual},
   year    = {2026},
-  version = {1.7.0},
+  version = {1.7.1},
   doi     = {10.5281/zenodo.21737789},
   license = {Apache-2.0},
   url     = {https://github.com/causaldyn/causal-hybrid-control}

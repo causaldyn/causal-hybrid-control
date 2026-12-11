@@ -47,11 +47,38 @@ Four methods:
 
 A plan is an :class:`AffinePolicy`, which holds for ever, or an :class:`AffineSchedule`, whose gain
 and offset change with the step and which ends at its horizon; a prescription's schedule is one,
-open loop. Only ``"pdis"`` evaluates a schedule: ``"mis"`` and ``"dr"`` read stationary laws and
-``"fqe"`` here is average-cost, so each refuses one. The starred loop then changes with the step,
-and the recursion carries the law of the state forward, which serves every horizon in one pass
-whether the plan changes or not. ``"pdis"`` also scores each step against its own target when the
-cost has one per state.
+open loop. A schedule has no stationary law, so ``"mis"`` refuses one, and the other three read it
+over episodes, for its expected cost over the logged horizon from the logs' initial states, each
+step scored against its own target when the cost has one per state. ``"pdis"``'s starred loop then
+changes with the step, and the recursion carries the law of the state forward, which serves every
+horizon in one pass whether the plan changes or not. ``"dr"`` and ``"fqe"`` over episodes are
+experimental (``docs/api/index.md``):
+
+* ``"fqe"`` fits each step's Q backward, by least squares on the quadratic features of ``(x, u)``
+  of the step's cost plus the next step's fitted value under the plan, and reports the first
+  step's fitted value averaged over the logged starts. Each Q is quadratic on this class, so the
+  fit is exact (``validation/schedule_fitted_q.mac``); it reads neither weights nor the model. Its
+  certificate is each step's restricted chi-square, the plan's law of ``(x, u)`` against the
+  logger's over those features, both carried from the starts and read on the logger's support, so
+  a fixed start is read too.
+* ``"dr"`` adds to it each step's temporal-difference residual of that fit under ``"pdis"``'s
+  weights, and is certified as ``"pdis"`` is. A deterministic plan is read through the weights
+  smoothed by the ``tau`` with the most effective episodes, against the plan's own fitted Q, so
+  nothing is subtracted: the smoothing costs ``-tau^2`` times the fit's error in its curvature in
+  the action, which is first order in the fit's error and which the interval carries. Off the
+  class that error does not shrink with the logs. On a plant that clips the action, over 1000
+  logs of 2000 episodes, ``"dr"`` covered a deterministic ramp's value on none, where ``"pdis"``,
+  which carries the model's whole correction, covered it on all; the ramp dithered, read without
+  smoothing, ``"dr"`` covered on 0.949, its weights right whatever the plant. ``"fqe"``, which
+  reads the fit alone, covered the two on none and 0.055.
+
+Both intervals are the delta method's over independent episodes, as ``"pdis"``'s from
+:func:`evaluate_plan` is; :meth:`chc.decision.Prescription.evaluate` reads ``"pdis"`` alone. Over
+500 logs of 3000 episodes of five steps on the tests' market, for a feedback ramp, an open-loop
+schedule and the ramp dithered, each covered the value on 0.942 to 0.956 of them, nominal 0.95, at
+a median width 0.34 to 0.72 times ``"pdis"``'s with the model's correction trusted
+(``model_error=0``), its narrowest; on the scalar point the tests pin, over three steps, on 0.938
+and 0.942, at 0.97 times (``scripts/bench_evaluation.py schedule``).
 
 A deterministic plan has no density, so the weights evaluate it smoothed, ``N(K x + k, tau^2 I)``,
 and smoothing moves its average cost by exactly ``tau^2 beta``, ``beta = tr(R + B' P B)`` (over a
@@ -332,7 +359,8 @@ class EvaluationCertificate:
 
     ``log_second_moment`` is ``log(1 + chi^2)`` of the weights the method uses -- for ``"pdis"``
     the trajectory weight's at the logged horizon, for ``"fqe"`` the restricted chi-square over its
-    features -- and ``effective_samples`` is ``samples`` divided by ``1 + chi^2``. A margin is a
+    features, over episodes the largest of the steps' -- and ``effective_samples`` is ``samples``
+    divided by ``1 + chi^2``. ``"dr"`` over episodes reads ``"pdis"``'s weights. A margin is a
     smallest eigenvalue, and its condition holds when it is positive. ``one_step_margin`` is the
     one-step gate's, averaged over the logger's stationary states, and for a schedule the smallest
     over its steps. It is reported for comparison only: it is neither necessary nor sufficient for
@@ -342,7 +370,7 @@ class EvaluationCertificate:
     method: EvaluationMethod
     certified: bool
     reason: str
-    samples: int  # transitions for the stationary methods, episodes for "pdis"
+    samples: int  # transitions for the stationary methods, episodes for a method over episodes
     log_second_moment: float
     effective_samples: float
     ci_reliable: bool  # the fourth Renyi moment is finite, so the interval's variance is consistent
@@ -353,8 +381,8 @@ class EvaluationCertificate:
     action_margin: float | None = (
         None  # its action block's Schur complement, the stationary methods
     )
-    certified_horizon: int | None = None  # "pdis": the longest h min_effective episodes still hold
-    escape_horizon: int | None = None  # "pdis": the first h whose second moment is infinite
+    certified_horizon: int | None = None  # over episodes: the longest h min_effective episodes hold
+    escape_horizon: int | None = None  # "pdis", "dr": the first h whose second moment is infinite
 
     _claim_form: ClassVar[ClaimForm] = ClaimForm(
         what=(
@@ -394,20 +422,21 @@ class PlanEvaluation:
     """A plan's estimated cost, with its certificate and what the model supplied.
 
     ``value`` is the average cost per step (stationary methods) or the expected cost over the
-    logged horizon from the logs' initial states (``"pdis"``) of the plan as given. For a plan the
-    weights smoothed, ``model_correction`` is the model's ``tau^2 beta_hat``, subtracted from the
-    weighted estimate, with its size added to the interval's half-width times ``model_error``, and
-    ``model_share`` is its size as a share of the weighted estimate's; both are 0 otherwise.
-    ``effective_samples`` is the weights' own, ``(sum w)^2 / sum w^2``, beside the certificate's
-    prediction, and ``None`` for ``"fqe"``. ``degrees_of_freedom`` is the stationary interval's
-    Student ``t``: well below 39 when a few of the logger's excursions carry the weights, and
-    ``None`` for ``"fqe"`` and ``"pdis"``, whose intervals are normal. From
-    :meth:`chc.decision.Prescription.evaluate` the interval is normal too, its spread read from a
-    bootstrap over the units the episodes came from (``bootstrap``) rather than across episodes;
-    on one unit's episodes it is Student's ``t`` with ``degrees_of_freedom`` the cosines the
-    episodes' influences were read across their time by, and ``bootstrap`` is ``None``; under its
-    ``interval="jackknife"`` it is Student's ``t`` with ``degrees_of_freedom`` the units less one,
-    its spread read from the jackknife over them, and ``bootstrap`` is ``None``.
+    logged horizon from the logs' initial states (``"pdis"``, and ``"dr"`` and ``"fqe"`` given a
+    schedule) of the plan as given. For a plan the weights smoothed, ``model_correction`` is the
+    model's ``tau^2 beta_hat``, subtracted from the weighted estimate, with its size added to the
+    interval's half-width times ``model_error``, and ``model_share`` is its size as a share of the
+    weighted estimate's; both are 0 otherwise, and for ``"dr"`` over episodes, which subtracts
+    nothing. ``effective_samples`` is the weights' own, ``(sum w)^2 / sum w^2``, beside the
+    certificate's prediction, and ``None`` for ``"fqe"``. ``degrees_of_freedom`` is the stationary
+    interval's Student ``t``: well below 39 when a few of the logger's excursions carry the
+    weights, and ``None`` for ``"fqe"`` and the methods over episodes, whose intervals are normal.
+    From :meth:`chc.decision.Prescription.evaluate` the interval is normal too, its spread read
+    from a bootstrap over the units the episodes came from (``bootstrap``) rather than across
+    episodes; on one unit's episodes it is Student's ``t`` with ``degrees_of_freedom`` the cosines
+    the episodes' influences were read across their time by, and ``bootstrap`` is ``None``; under
+    its ``interval="jackknife"`` it is Student's ``t`` with ``degrees_of_freedom`` the units less
+    one, its spread read from the jackknife over them, and ``bootstrap`` is ``None``.
 
     ``"pdis"`` normalises each step's weights to mean one, which makes its estimate a ratio, biased
     at order ``1 / n``. ``normalisation_bias`` is that order's bias under the model, for
@@ -825,13 +854,19 @@ def _smoothed(policy: _Plan, tau: float) -> _Plan:
     return replace(policy, covariance=policy.covariance + tau * tau * np.eye(m))
 
 
+def _episodic(plan: AffinePolicy | AffineSchedule, method: EvaluationMethod) -> bool:
+    """Whether ``method`` reads ``plan`` over episodes: ``"pdis"`` always, and ``"dr"`` and
+    ``"fqe"`` a schedule, which has no stationary law."""
+    return method == "pdis" or (method != "mis" and isinstance(plan, AffineSchedule))
+
+
 def _held(plan: AffinePolicy | AffineSchedule, method: EvaluationMethod) -> AffinePolicy:
     """The policy a stationary method evaluates. A schedule changes with the step and ends, so its
     loop has no stationary law and no average cost."""
     if isinstance(plan, AffineSchedule):
         raise ValueError(
             f"{method!r} evaluates a stationary loop's average cost, and a schedule changes with "
-            "the step and ends: only 'pdis' evaluates one"
+            "the step and ends: 'pdis', 'dr' and 'fqe' evaluate one over episodes"
         )
     return plan
 
@@ -841,8 +876,8 @@ def _schedule(plan: AffinePolicy | AffineSchedule, horizon: int) -> AffineSchedu
     if isinstance(plan, AffineSchedule):
         if plan.horizon != horizon:
             raise ValueError(
-                f"the schedule runs {plan.horizon} steps and the episodes {horizon}: 'pdis' "
-                "evaluates a schedule over the logged horizon"
+                f"the schedule runs {plan.horizon} steps and the episodes {horizon}: a schedule "
+                "is evaluated over the logged horizon"
             )
         return plan
     return AffineSchedule(
@@ -1066,7 +1101,7 @@ class _StageCost:
         if np.ndim(cost.x_target) != 1:
             raise ValueError(
                 "the cost's x_target has one row per state; a stationary loop is scored against "
-                "one target, and only 'pdis' scores each step against its own"
+                "one target, and only a method over episodes scores each step against its own"
             )
         return cls.steps(cost, states, actions, 1)[0]
 
@@ -1259,6 +1294,25 @@ def _feature_moments(mean: _Array, cov: _Array) -> tuple[_Array, _Array]:
     return first, second
 
 
+def _restricted_chi_square(mp: _Array, sp: _Array, mb: _Array, sb: _Array) -> float:
+    """``1 + chi^2`` of ``N(mp, sp)`` against ``N(mb, sb)`` restricted to the polynomials of
+    degree two, read on the second law's support: ``1 + |d|^2 + |M - I|_F^2 / 2`` in coordinates
+    that whiten the second law, ``d`` the first law's mean there and ``M`` its second moment, the
+    squared norm of its means of the second law's orthonormal Hermite polynomials
+    (``validation/schedule_fitted_q.mac``, F4). The support is that of ``sb``'s eigenvalues above
+    the rounding of the larger law; ``inf`` where the first law leaves it."""
+    values, vectors = np.linalg.eigh(sb)
+    tol = values.size * np.finfo(np.float64).eps * float(max(np.abs(sb).max(), np.abs(sp).max()))
+    inside = values > tol
+    shift, outside = mp - mb, vectors[:, ~inside]
+    if np.sum((outside.T @ shift) ** 2) > tol or np.trace(outside.T @ sp @ outside) > tol:
+        return math.inf
+    whiten = vectors[:, inside] / np.sqrt(values[inside])
+    d = whiten.T @ shift
+    excess = whiten.T @ sp @ whiten + np.outer(d, d) - np.eye(d.size)
+    return 1.0 + float(d @ d) + 0.5 * float(np.sum(excess * excess))
+
+
 def _smoothing_limit(sb: _Array, s0: _Array, s1: _Array) -> float:
     """``tau_max``, with ``2 sb - (s0 + tau^2 (s1 - s0)) > 0`` exactly on ``(0, tau_max)``.
 
@@ -1348,19 +1402,24 @@ def certify_evaluation(  # noqa: C901
 
     Reads the model and the two policies, and nothing the plan will be scored on. ``samples``
     counts transitions for the stationary methods and episodes for ``"pdis"``, which also needs
-    the logged ``horizon``, a schedule's own by default, and the episodes' ``initial`` law. A plan
-    without a density is evaluated by the weights smoothed by ``smoothing``, and by default by the
-    ``tau`` at which the logs support the most effective samples; :func:`evaluate_plan` chooses its
-    own against the cost. The certificate refuses when a weight the method needs has infinite
-    variance, or leaves fewer than ``min_effective`` effective samples (``"pdis"``: at the logged
-    horizon).
+    the logged ``horizon``, a schedule's own by default, and the episodes' ``initial`` law; so do
+    ``"dr"`` and ``"fqe"`` given a schedule, which they read over episodes, experimentally
+    (``docs/api/index.md``). A plan without a density is evaluated by the weights smoothed by
+    ``smoothing``, and by default by the ``tau`` at which the logs support the most effective
+    samples; :func:`evaluate_plan` chooses its own against the cost. The certificate refuses when a
+    weight the method needs has infinite variance, or leaves fewer than ``min_effective``
+    effective samples (``"pdis"``: at the logged horizon). Over episodes ``"dr"`` needs the weights
+    ``"pdis"`` needs, and is certified as it is; ``"fqe"`` is certified by each step's restricted
+    chi-square over the quadratic features, the plan's law of ``(x, u)`` at the step against the
+    logger's, both carried from ``initial`` and read on the logger's support, and refuses where
+    the plan's law leaves it, moving ``(x, u)`` in a direction the logs never move.
 
     Raises:
         ValueError: on an unknown method, a policy whose shape does not fit the plant, a schedule
-            for a method other than ``"pdis"`` or over another horizon than the episodes', a
-            ``samples`` or ``min_effective`` below one, ``horizon`` and ``initial`` missing for
-            ``"pdis"`` or passed to another method, or a ``smoothing`` that is not positive, or is
-            passed for ``"fqe"`` or a plan with a density.
+            for ``"mis"`` or over another horizon than the episodes', a ``samples`` or
+            ``min_effective`` below one, ``horizon`` and ``initial`` missing for a method that
+            reads episodes or passed to one that does not, or a ``smoothing`` that is not
+            positive, or is passed for ``"fqe"`` or a plan with a density.
     """
     if method not in get_args(EvaluationMethod):
         raise ValueError(f"method must be one of {get_args(EvaluationMethod)}, got {method!r}")
@@ -1377,22 +1436,28 @@ def certify_evaluation(  # noqa: C901
                 "smoothing applies to a plan without a density, evaluated by weights; 'fqe' "
                 "evaluates a deterministic plan directly, and a plan with a density as it is"
             )
-    if method != "pdis":
+    if not _episodic(plan, method):
         held = _held(plan, method)
         if horizon is not None or initial is not None:
-            raise ValueError("horizon and initial describe episodes, which only 'pdis' reads")
+            raise ValueError(
+                "horizon and initial describe episodes, which 'pdis' reads, and 'dr' and 'fqe' "
+                "for a schedule"
+            )
         return _certify_stationary(plant, logger, held, method, samples, smoothing, min_effective)
     if horizon is None and isinstance(plan, AffineSchedule):
         horizon = plan.horizon
     if horizon is None or initial is None:
-        raise ValueError("'pdis' reads episodes: pass their horizon and initial law")
+        raise ValueError(f"{method!r} reads episodes: pass their horizon and initial law")
     if horizon < 1 or initial.mean.shape != (plant.states,):
         raise ValueError(
             f"horizon must be at least 1 and initial over {plant.states} states, got "
             f"{horizon} and {initial.mean.shape[0]}"
         )
+    schedule = _schedule(plan, horizon)
+    if method == "fqe":
+        return _certify_fitted_q(plant, logger, schedule, samples, initial, min_effective)
     return _certify_episodes(
-        plant, logger, _schedule(plan, horizon), samples, smoothing, initial, min_effective
+        plant, logger, schedule, samples, smoothing, initial, min_effective, method
     )
 
 
@@ -1542,6 +1607,7 @@ def _certify_episodes(  # noqa: C901
     smoothing: float | None,
     initial: InitialLaw,
     min_effective: float,
+    method: EvaluationMethod = "pdis",
 ) -> EvaluationCertificate:
     horizon = plan.horizon
     rx = _stationary(plant, logger)[2] if _spectral_radius(plant, logger) < 1.0 else None
@@ -1553,7 +1619,7 @@ def _certify_episodes(  # noqa: C901
 
     def refuse(reason: str, limit: float | None = None) -> EvaluationCertificate:
         return EvaluationCertificate(
-            "pdis", False, reason, samples, math.inf, 0.0, False, 0.0, one_step(plan), limit
+            method, False, reason, samples, math.inf, 0.0, False, 0.0, one_step(plan), limit
         )
 
     if not _has_density(logger):
@@ -1605,7 +1671,7 @@ def _certify_episodes(  # noqa: C901
         )
     fourth = _trajectory_log_moments(plant, logger, target, initial, 4.0)[-1]
     return EvaluationCertificate(
-        "pdis",
+        method,
         escape is None and certified_horizon >= horizon,
         reason,
         samples,
@@ -1620,11 +1686,90 @@ def _certify_episodes(  # noqa: C901
     )
 
 
+def _certify_fitted_q(
+    plant: LinearGaussianPlant,
+    logger: AffinePolicy,
+    plan: AffineSchedule,
+    samples: int,
+    initial: InitialLaw,
+    min_effective: float,
+) -> EvaluationCertificate:
+    """``"fqe"`` over episodes: at each step the restricted chi-square plus one of the plan's law
+    of ``(x, u)`` against the logger's, both carried from ``initial``. Fitted Q's estimate is a
+    mean of the costs under weights linear in the quadratic features, whose second moment that is,
+    so ``samples`` over it counts the step's effective episodes
+    (``validation/schedule_fitted_q.mac``, F4); the certificate reads the largest over the steps,
+    and the first step whose count falls below ``min_effective`` ends the certified horizon."""
+    horizon = plan.horizon
+    rx = _stationary(plant, logger)[2] if _spectral_radius(plant, logger) < 1.0 else None
+    one_step = (
+        None
+        if rx is None
+        else min(_one_step_margin(rx, logger, plan.step(t)) for t in range(horizon))
+    )
+    moments = np.empty(horizon)
+    mb, sb = initial.mean, initial.covariance
+    mp, sp = initial.mean, initial.covariance
+    drive_b = plant.b @ logger.covariance @ plant.b.T + plant.noise
+    drive_p = plant.b @ plan.covariance @ plant.b.T + plant.noise
+    for t in range(horizon):
+        step = plan.step(t)
+        moments[t] = _restricted_chi_square(*_joint(mp, sp, step), *_joint(mb, sb, logger))
+        if not math.isfinite(moments[t]):
+            return EvaluationCertificate(
+                "fqe",
+                False,
+                f"the plan's law of (x, u) at step {t} leaves the logger's: the logs never excite "
+                "a quadratic feature the plan reads",
+                samples,
+                math.inf,
+                0.0,
+                True,
+                0.0,
+                one_step,
+                certified_horizon=t,
+            )
+        f = plant.a + plant.b @ logger.gain
+        mb, sb = f @ mb + plant.b @ logger.offset + plant.offset, _sym(f @ sb @ f.T + drive_b)
+        g = plant.a + plant.b @ step.gain
+        mp, sp = g @ mp + plant.b @ step.offset + plant.offset, _sym(g @ sp @ g.T + drive_p)
+    worst = float(np.max(moments))
+    effective = samples / worst
+    short = np.flatnonzero(samples / moments < min_effective)
+    certified_horizon = int(short[0]) if short.size else horizon
+    if certified_horizon < horizon:
+        reason = (
+            f"the certifiable horizon is {certified_horizon} and the logs run {horizon} steps: "
+            f"n / (1 + restricted chi^2) falls below min_effective = {min_effective} at step "
+            f"{certified_horizon}"
+        )
+    else:
+        reason = (
+            f"certified through h = {horizon}: 1 + restricted chi^2 at most {worst:.4g}, "
+            f"{effective:.1f} effective of {samples} episodes"
+        )
+    return EvaluationCertificate(
+        "fqe",
+        certified_horizon >= horizon,
+        reason,
+        samples,
+        math.log(worst),
+        effective,
+        True,
+        0.0,
+        one_step,
+        certified_horizon=certified_horizon,
+    )
+
+
 # -------------------------------------------------------------------------------------- estimators
 
 
 def _parse_logs(
-    logs: Mapping[str, ArrayLike], method: EvaluationMethod, plant: LinearGaussianPlant
+    logs: Mapping[str, ArrayLike],
+    method: EvaluationMethod,
+    plant: LinearGaussianPlant,
+    episodic: bool,
 ) -> tuple[_Array, _Array]:
     missing = sorted({"x", "u"} - set(logs))
     if missing:
@@ -1632,7 +1777,7 @@ def _parse_logs(
     x = np.asarray(_real_numbers(logs["x"], "logs['x']"), dtype=np.float64)
     u = np.asarray(_real_numbers(logs["u"], "logs['u']"), dtype=np.float64)
     n, m = plant.states, plant.actions
-    if method == "pdis":
+    if episodic:
         ok = x.ndim == 3 and u.ndim == 3 and x.shape[0] == u.shape[0] >= 2
         want = "x (E, H + 1, n) and u (E, H, m) with E >= 2 episodes"
     else:
@@ -1802,6 +1947,140 @@ def _episodes_terms(
     return per_step, np.sum(w * (c - per_step), axis=1), w
 
 
+def _plan_features(plan: AffineSchedule, t: int, x: _Array) -> _Array:
+    """``E phi(x, u)`` over the plan's action at step ``t``, a row for each state of ``x``: the
+    quadratic features of ``(x, gains[t] x + offsets[t])`` with the plan's covariance added to
+    the actions' products."""
+    n, d = x.shape[-1], x.shape[-1] + plan.offsets.shape[-1]
+    features = _quadratic_features(np.hstack([x, x @ plan.gains[t].T + plan.offsets[t]]))
+    i, j = np.triu_indices(d)
+    actions = (i >= n) & (j >= n)
+    features[:, 1 + d + np.flatnonzero(actions)] += plan.covariance[i[actions] - n, j[actions] - n]
+    return features
+
+
+@dataclass(frozen=True)
+class _FittedQ:
+    """Backward fitted Q of a schedule on episodes, :func:`_fitted_q`'s, with what its influence
+    reads: each step's quadratic features of the logged ``(x, u)`` ``(H, E, p)``, their mean under
+    the plan's action at the logged state ``(H, E, p)``, the regression's residuals ``(H, E)``, the
+    plan's fitted value at the logged states ``(H, E)``, and each step's least squares as the thin
+    singular value decomposition ``U S V'`` of its features, cut to their rank."""
+
+    features: _Array
+    psi: _Array
+    residual: _Array
+    values: _Array
+    svd: tuple[tuple[_Array, _Array, _Array], ...]
+
+    def influence(self, loads: _Array) -> _Array:
+        """Each episode's influence on ``sum_t loads[t]' theta_t`` through the fit, ``(E,)``: at
+        each step its residual times ``lambda_t' G_t^+ phi(z_t)``, ``G_t`` the step's Gram and
+        ``lambda_t`` the step's load plus the previous step's ``lambda``, carried by the
+        regression of the plan's features at the next state on the logged ones
+        (``validation/schedule_fitted_q.mac``, F4)."""
+        horizon, episodes = self.residual.shape
+        total = np.zeros(episodes)
+        carried = np.zeros(loads.shape[-1])
+        for t, (left, scale, basis) in enumerate(self.svd):
+            weights = episodes * (left @ (basis @ (loads[t] + carried) / scale))
+            total += weights * self.residual[t]
+            if t + 1 < horizon:
+                carried = weights @ self.psi[t + 1] / episodes
+        return total
+
+
+def _fitted_q(
+    x: _Array, u: _Array, plan: AffineSchedule, costs: tuple[_StageCost, ...]
+) -> _FittedQ:
+    """Backward fitted Q evaluation of ``plan`` on the episodes ``x``, ``u``: from the last step
+    to the first, least squares of the step's cost, step ``t`` scored by ``costs[t]``, plus the
+    next step's fitted value, on the quadratic features of ``(x, u)``. Each step's Q is quadratic
+    on this class, and the fit's fixed point is it (``validation/schedule_fitted_q.mac``, F2).
+    Features that are collinear, as a fixed start's are, are fitted by least norm under numpy's
+    rank rule.
+
+    Raises:
+        ValueError: on no more episodes than a step has features.
+    """
+    z = np.concatenate([x[:, :-1], u], axis=-1)
+    episodes, horizon = u.shape[:2]
+    features = _quadratic_features(np.swapaxes(z, 0, 1))
+    if episodes <= features.shape[-1]:
+        raise ValueError(
+            f"{episodes} episodes cannot fit the {features.shape[-1]} quadratic features of a step"
+        )
+    psi = np.stack([_plan_features(plan, t, x[:, t]) for t in range(horizon)])
+    residual, values = np.empty((horizon, episodes)), np.empty((horizon, episodes))
+    svd: list[tuple[_Array, _Array, _Array]] = []
+    following = np.zeros(episodes)
+    for t in reversed(range(horizon)):
+        target = costs[t](z[:, t]) + following
+        left, scale, basis = np.linalg.svd(features[t], full_matrices=False)
+        rank = scale > scale[0] * max(features[t].shape) * np.finfo(np.float64).eps
+        left, scale, basis = left[:, rank], scale[rank], basis[rank]
+        theta = basis.T @ (left.T @ target / scale)
+        residual[t] = target - features[t] @ theta
+        values[t] = psi[t] @ theta
+        following = values[t]
+        svd.insert(0, (left, scale, basis))
+    return _FittedQ(features, psi, residual, values, tuple(svd))
+
+
+def _fitted_q_estimate(
+    x: _Array, u: _Array, plan: AffineSchedule, costs: tuple[_StageCost, ...]
+) -> tuple[float, float]:
+    """Backward fitted Q's estimate of ``plan``'s expected cost over the horizon, the first step's
+    fitted value averaged over the episodes' starts, and its half-width by the delta method over
+    episodes: an episode's influence is its start's fitted value less the estimate, plus its
+    influence through the fit on the first step's coefficients, loaded by the plan's mean of the
+    features at the starts."""
+    fit = _fitted_q(x, u, plan, costs)
+    start = fit.values[0]
+    loads = np.zeros((fit.psi.shape[0], fit.psi.shape[2]))
+    loads[0] = fit.psi[0].mean(axis=0)
+    influence = start - start.mean() + fit.influence(loads)
+    return float(start.mean()), _Z95 * float(influence.std(ddof=1)) / math.sqrt(start.size)
+
+
+def _doubly_robust_estimate(
+    x: _Array,
+    u: _Array,
+    logger: AffinePolicy,
+    plan: AffineSchedule,
+    target: AffineSchedule,
+    costs: tuple[_StageCost, ...],
+) -> tuple[float, float, float]:
+    """The doubly robust estimate of ``plan``'s expected cost over the horizon, its half-width by
+    the delta method over episodes, and the last step's effective sample size. The estimate is
+    backward fitted Q's plus, at each step, the mean of the fit's temporal-difference residual
+    under the per-decision weights of ``target`` against ``logger``, normalised to mean one.
+    ``target`` is ``plan`` smoothed where ``plan`` has no density, and the fitted Q stays
+    ``plan``'s: the residual's mean under ``target`` is then zero where the fit is right, whatever
+    the smoothing, and otherwise ``-tau^2`` times the fit's error in its curvature in the action
+    (``validation/schedule_fitted_q.mac``, F3). That term is first order in the fit's error, so
+    an episode's influence carries the fit's: the estimate's derivative in step ``t``'s
+    coefficients, the weighted mean of the plan's features at the state less that of the logged
+    ones, loads it."""
+    fit = _fitted_q(x, u, plan, costs)
+    xs = x[:, :-1]
+    log_w = np.cumsum(_log_policy(target, xs, u) - _log_policy(logger, xs, u), axis=1)
+    w = _normalised(log_w)
+    residual = fit.residual.T
+    per_step = np.mean(w * residual, axis=0)
+    before = np.hstack([np.ones((w.shape[0], 1)), w[:, :-1]])
+    loads = np.einsum("et,tep->tp", before, fit.psi) - np.einsum("et,tep->tp", w, fit.features)
+    start = fit.values[0]
+    influence = (
+        start
+        - start.mean()
+        + np.sum(w * (residual - per_step), axis=1)
+        + fit.influence(loads / w.shape[0])
+    )
+    half = _Z95 * float(influence.std(ddof=1)) / math.sqrt(x.shape[0])
+    return float(start.mean() + per_step.sum()), half, _effective(w[:, -1])
+
+
 def _episode_smoothing(
     plant: LinearGaussianPlant,
     logger: AffinePolicy,
@@ -1958,39 +2237,44 @@ def evaluate_plan(
 ) -> PlanEvaluation:
     """Estimate the cost of deploying ``plan``, from ``logs`` of another policy, if the logs can.
 
-    ``logs`` has ``"x"`` and ``"u"``: for the stationary methods one logged run, ``x`` of shape
-    ``(T + 1, n)`` and ``u`` of shape ``(T, m)``; for ``"pdis"`` ``E`` episodes, ``(E, H + 1, n)``
-    and ``(E, H, m)``, whose first states give the initial law. ``plan`` is a policy, or for
-    ``"pdis"`` a schedule over the logged horizon. The cost is ``cost.running``: one target for
-    every state, or for ``"pdis"`` one for each of the episodes' ``H + 1`` states, the last of
-    which no step reads. ``plant`` is the model: of the loop's law for every method but
-    ``"fqe"``, of the relative value for ``"dr"``, and of the smoothing correction. ``logger`` is
-    the policy that logged, fitted by :func:`fit_logger` when omitted. For ``"mis"`` the model is
-    the weights' numerator, the plan's stationary law, so its error moves the estimate to first
-    order; the interval carries it, as the module says. ``"dr"`` weighs toward the plan's law under
-    the plant fitted to the logs, so its error is the product of that fit's and the model's, and
-    ``"fqe"`` reads the model only for the smoothing correction.
+    ``logs`` has ``"x"`` and ``"u"``: for a stationary method one logged run, ``x`` of shape
+    ``(T + 1, n)`` and ``u`` of shape ``(T, m)``; over episodes ``E`` of them, ``(E, H + 1, n)``
+    and ``(E, H, m)``, whose first states give the initial law. ``"pdis"`` reads episodes, and so
+    do ``"dr"`` and ``"fqe"`` given a schedule, experimentally (``docs/api/index.md``); given a
+    policy they and ``"mis"`` are stationary. ``plan`` is a policy, or a schedule over the logged
+    horizon. The cost is ``cost.running``: one target for every state, or over episodes one for
+    each of the episodes' ``H + 1`` states, the last of which no step reads. ``plant`` is the
+    model: of the loop's law for every method but ``"fqe"``, of the relative value for ``"dr"``,
+    and of the smoothing correction. ``logger`` is the policy that logged, fitted by
+    :func:`fit_logger` when omitted. For ``"mis"`` the model is the weights' numerator, the plan's
+    stationary law, so its error moves the estimate to first order; the interval carries it, as the
+    module says. ``"dr"`` weighs toward the plan's law under the plant fitted to the logs, so its
+    error is the product of that fit's and the model's, and ``"fqe"`` reads the model only for the
+    smoothing correction. Over episodes ``"dr"`` and ``"fqe"`` read the plan's fitted Q, and the
+    model only through the certificate and ``"dr"``'s smoothing.
 
     For a plan without a density, ``smoothing`` is the ``tau`` the weights use, by default the one
     that minimises the predicted mean squared error of the reported value, and ``model_error`` the
     share of the model's correction ``tau^2 beta_hat`` counted as unverified, which the interval
-    carries: 1, the default, counts all of it.
+    carries: 1, the default, counts all of it. ``"dr"`` over episodes smooths by default to the
+    most effective episodes and subtracts nothing, so ``model_error`` has nothing to carry there.
 
     The interval is a nominal 95 % one: from 40 contiguous batch means and Student's ``t`` with
     Satterthwaite's degrees of freedom for ``"dr"``, the same stretched to hold the estimate for
-    ``"mis"``, a sandwich for ``"fqe"``, and the delta method over episodes for ``"pdis"``. For
-    ``"pdis"`` a warning is logged where the normalisation's first-order bias exceeds 0.05 of the
-    half-width (:attr:`PlanEvaluation.normalisation_bias`).
+    ``"mis"``, a sandwich for ``"fqe"``, and the delta method over episodes for the methods over
+    episodes. For ``"pdis"`` a warning is logged where the normalisation's first-order bias exceeds
+    0.05 of the half-width (:attr:`PlanEvaluation.normalisation_bias`).
 
     Raises:
-        InfeasibleEvaluation: when the certificate refuses, or for ``"mis"`` and ``"dr"`` when the
-            plan's loop under the plant fitted to the logs has spectral radius at least one; it
-            carries the certificate, refused.
+        InfeasibleEvaluation: when the certificate refuses, or for ``"mis"`` and ``"dr"`` on a
+            policy when the plan's loop under the plant fitted to the logs has spectral radius at
+            least one; it carries the certificate, refused.
         KeyError: on logs without ``"x"`` or ``"u"``.
         ValueError: on logs of the wrong shape, non-finite logs, a negative ``model_error``, a
             cost with a target per state for a stationary method or with other than ``H + 1`` of
-            them for ``"pdis"``, for ``"mis"`` and ``"dr"`` no more transitions than ``n + m + 1``,
-            and every error :func:`certify_evaluation` raises.
+            them over episodes, for ``"mis"`` and ``"dr"`` no more transitions than ``n + m + 1``,
+            for ``"dr"`` and ``"fqe"`` over episodes no more episodes than a step has quadratic
+            features, and every error :func:`certify_evaluation` raises.
     """
     evaluation = _warn_of_bias(
         _evaluate_plan(
@@ -2039,8 +2323,9 @@ def _evaluate_plan(
     if not (math.isfinite(model_error) and model_error >= 0.0):
         raise ValueError(f"model_error must be non-negative, got {model_error}")
     _check_policies(plant, plan=plan)
-    held = None if method == "pdis" else _held(plan, method)
-    x, u = _parse_logs(logs, method, plant)
+    episodic = _episodic(plan, method)
+    held = None if episodic else _held(plan, method)
+    x, u = _parse_logs(logs, method, plant, episodic)
     n, m = plant.states, plant.actions
     if logger is None:
         logger = fit_logger(x[..., :-1, :].reshape(-1, n), u.reshape(-1, m))
@@ -2049,6 +2334,18 @@ def _evaluate_plan(
     dof: float | None = None
     bias: float | None = None
     corrected: float | None = None
+    if held is None and method != "pdis":
+        return _evaluate_fitted(
+            x,
+            u,
+            plan,
+            method,
+            plant=plant,
+            cost=cost,
+            logger=logger,
+            smoothing=smoothing,
+            min_effective=min_effective,
+        )
     if held is None:
         schedule = _schedule(plan, u.shape[1])
         stages = _StageCost.steps(cost, n, m, schedule.horizon)
@@ -2127,6 +2424,49 @@ def _evaluate_plan(
         effective,
         dof,
         normalisation_bias=bias,
+    )
+
+
+def _evaluate_fitted(
+    x: _Array,
+    u: _Array,
+    plan: AffinePolicy | AffineSchedule,
+    method: EvaluationMethod,
+    *,
+    plant: LinearGaussianPlant,
+    cost: QuadraticCost,
+    logger: AffinePolicy,
+    smoothing: float | None,
+    min_effective: float,
+) -> PlanEvaluation:
+    """:func:`_evaluate_plan` by ``"dr"`` or ``"fqe"`` over the episodes ``x``, ``u``. Both read
+    the plan's own fitted Q, so nothing is subtracted and ``model_error`` has nothing to carry: the
+    model enters only through the certificate and, for ``"dr"`` and a plan without a density, the
+    smoothing it chooses, the one with the most effective episodes. The interval is normal, read
+    off each episode's influence."""
+    schedule = _schedule(plan, u.shape[1])
+    stages = _StageCost.steps(cost, plant.states, plant.actions, schedule.horizon)
+    certificate = _admit(
+        certify_evaluation(
+            plant,
+            logger,
+            schedule,
+            method,
+            x.shape[0],
+            smoothing=smoothing,
+            initial=_starts_law(x),
+            min_effective=min_effective,
+        )
+    )
+    effective: float | None = None
+    if method == "fqe":
+        value, half = _fitted_q_estimate(x, u, schedule, stages)
+    else:
+        tau = certificate.smoothing
+        target = _smoothed(schedule, tau) if tau > 0.0 else schedule
+        value, half, effective = _doubly_robust_estimate(x, u, logger, schedule, target, stages)
+    return PlanEvaluation(
+        value, (value - half, value + half), certificate, 0.0, 0.0, effective, None
     )
 
 

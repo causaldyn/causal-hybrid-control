@@ -2,7 +2,9 @@
 
 **Status:** proposed, 2026-09-29. Amended 2026-10-03 by ADR 0049: `Prescription.evaluate`'s
 windows start on one calendar for every unit, its intervals come from a bootstrap over the units,
-and it sets the plan against the policy that logged the panel.
+and it sets the plan against the policy that logged the panel. Amended 2026-12-09 by ADR 0177:
+`"dr"` and `"fqe"` read a schedule over episodes too, experimentally, `"fqe"` by the
+finite-horizon fitted Q deferred below; `Prescription.evaluate` still reads `"pdis"` alone.
 
 ## Context
 

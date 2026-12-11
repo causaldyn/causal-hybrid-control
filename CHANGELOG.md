@@ -9,6 +9,22 @@ experimental may change in any minor release (`docs/api/index.md`).
 
 ### Added
 
+- **`chc.economic`** (experimental), a planner for an economic value under guardrails on a
+  horizon's sums. A period's value is `a_k'y_k + b_k'u_k + u_k'C_k y_k` (`BilinearValue`): what an
+  outcome is worth, what a lever is worth or costs, and what a lever times an outcome is worth,
+  such as a fare factor times its riders at the list fare. The outcomes are affine in the levers
+  over the horizon (`AffineResponse`, an offset and a matrix, or a `LinearGaussianPlant`'s mean
+  path through `AffineResponse.from_plant`). `OutcomeSum` bounds a weighted sum of the outcomes
+  over the horizon, and `chc.control.LinearConstraint` rows bound the levers. `economic_plan`
+  maximises the value within the box and the rows where it is concave in the levers, and refuses
+  where it is not. Its `EconomicCertificate` gives the Hessian's largest eigenvalue, a duality gap
+  that bounds the plan's shortfall from the best plan at any multipliers, and the plan's worst
+  row violation; a refused plan has no actions, and the reason names the eigenvalue.
+  `validation/economic_plan.mac` derives the closed forms the tests hold the plan to: one zone,
+  two coupled zones, a guardrail that binds, the eigenvalues it refuses by, and the gap. The
+  module states the decision of causaldyn-bench's Track R, a day's revenue over 8 zones and 96
+  periods with the accepted share within a point of the status quo's and every factor on
+  `[0.6, 2]` (ADR 0179). `prescribe` and `QuadraticCost` do not change.
 - **`chc.claim`** (experimental), one reading of every certificate a decision rests on: what it
   bounds, on what object, over what scope, under which premises, and with which errors. A
   `Premise` is `checked` where the library verified it on the data, `tested` where a test of it
@@ -56,6 +72,31 @@ experimental may change in any minor release (`docs/api/index.md`).
 - **`docs/schema/decision-record-v3.schema.json`**, the record `to_json` writes at schema version
   3, and the skill's refusal, in JSON Schema 2020-12. A test checks every record of the record
   suite against it: each conforms, and each key it declares is held by one of them.
+- **`evaluate_plan` and `certify_evaluation` read a schedule by `"dr"` and `"fqe"`**
+  (experimental), over episodes, as `"pdis"` does. `"fqe"` fits each step's Q backward by least
+  squares on the quadratic features of `(x, u)`, exact on a linear-Gaussian loop, and is certified
+  by each step's restricted chi-square of the plan's law against the logger's over those
+  features; it reads no weight, so it evaluates a deterministic schedule directly. `"dr"` adds
+  each step's temporal-difference residual of that fit under `"pdis"`'s weights, and is certified
+  as `"pdis"` is. Both intervals are the delta method's over independent episodes, the fit's own
+  influence included. Over 500 logs of 3000 episodes of five steps on the tests' market, each
+  covered a schedule's value on 0.942 to 0.956 of them, nominal 0.95, at a median width 0.34 to
+  0.72 times `"pdis"`'s with the model's correction trusted, its narrowest. Off the class, on a
+  plant that clips the action, `"dr"` missed a deterministic schedule's value on every log, where
+  `"pdis"`'s default interval held it. `Prescription.evaluate` still reads `"pdis"` alone, and no
+  existing number moves (ADR 0177).
+- **`chc.gate.confidence_sequence`, `betting_eprocess` and `ebh`** (experimental), the gate's
+  evidence read on its own. `betting_eprocess` returns the gate's betting e-process against a mean
+  after every observation in `[0, 1]`, or every block of a `BlockBatch`. `confidence_sequence`
+  returns, after each, the interval of means at which neither one-sided e-process has reached
+  `2 / alpha`: it may be read at every look and acted on at any. `ebh` is the e-BH the gate reads
+  over its zones. In blocks both read the gate's own increments, its DEPLOY e-process at
+  `delta = m` and its harm e-process at `delta_harm = -m`, so the interval is design-based.
+  Over 2000 null streams of 5000, i.i.d. or blocks of AR(1) draws, it left the mean out on
+  0.009 to 0.016 of them, and at `n = 1000` on Bernoulli streams it is 0.78 to 0.92 times as wide
+  as the betting sequences of `ville` 0.1.0 and `confseq` 0.0.11. The arithmetic moved verbatim to a private NumPy-only module,
+  `chc._eprocess`; no verdict, log record or number of the gate moves. "Confidence sequences",
+  among the concepts, states what is covered and what is not (ADR 0178).
 
 ### Documentation
 
@@ -75,6 +116,30 @@ experimental may change in any minor release (`docs/api/index.md`).
   evolving modules: each public `*Certificate` class and `*_certificate` function has a `claim()`
   read, through the class it returns for a function, or an entry with its reason in
   `UNREGISTERED` (`tests/test_claim_registry.py`), 24 of them and one for the research tier.
+- **An incentive budget by zone and day-part, end to end.** A case study on the plant of
+  `chc.zones`, `scripts/zone_budget_demo.py`, states one decision in `prescribe`'s own words, with
+  no keyword added: four incentives, four prices held at the list price, zone 0's open requests
+  steered down a schedule over four day-parts, a floor under each neighbour's idle supply, and one
+  `PeriodBudget` row per day-part at what the log shows the operator spending on zone 0. Six arms
+  read 20 seeded logs under each matching law, and every schedule is run on the true plant: the
+  adjusted fit, the unadjusted one, the shocks declared latent, an even split of the same budget,
+  the logged operator, and `causal_plan` on the true plant. It prints the realised cost with 95 %
+  intervals over the logs, the spend against the budget, the floors' breaches, the trusted steps,
+  `gamma_star`, the planned cost against the realised one and each day-part's budget price; then
+  writes the record, replays it, and prints the certificate fields float32 moves. A test holds the
+  oracle under linear matching to the closed form of its convex program, within the bound its own
+  descent guarantees. The plant is CHC's own, so every number is by construction. The page names
+  four seams of the statement: one amount for every day-part, floors audited rather than held,
+  since `budget_prices()` refuses a held plan, a state with no bound entering as
+  `Constraint(lo=-inf)`, and a fit stepped by Euler's map rather than RK4's, the sampler's:
+  `integrator="rk4"` at four zones outgrew 4 GB on a log of 16 days, its Newton matrix carrying
+  a tangent for each of 1404 coefficients, and `prescribe` has no keyword that shrinks the
+  channel's basis. On the run the page was written from, the certificate trusted no step on any of
+  the 40 logs, its tube holding one step and its barrier none, and the plant bore it out: the
+  adjusted schedule crossed a floor on 39 of them and paid 3.6 to 4.2 more than it planned. The
+  adjusted arm lost to the unadjusted one under harmonic matching, 1.7 more on average and on 13
+  of 20 logs, and won under linear matching by 1.1, an interval that holds zero; it beat the even
+  split by 7.5 under linear matching and drew with it under harmonic matching.
 
 ### Fixed
 
@@ -90,6 +155,17 @@ experimental may change in any minor release (`docs/api/index.md`).
   pushes exactly nothing, and all 300 logs are refused. At `s > 0`, on 32 logs at four strengths,
   the check's p-value, cost, its error, share and the instrumented fit are the same bit for bit,
   and each relevance moves by at most 1.7e-14 of itself. `prescribe(dither=)` stays experimental.
+- **`prescribe`'s tube reads the field's error through BLAS.** The field's error as a quadratic in
+  the action (`chc._decision.tube._field_quadratic`) was contracted in `np.einsum`'s own loop,
+  which calls no BLAS. Over the log's rows, where `prescribe` reads the model error it solves the
+  plan with, that loop held most of an adjusted decision's profile on a 40-day log of the
+  four-zone plant in `chc.zones` (1880 transitions), and the incentive-budget case study ran
+  past the docs job's limit a script. Two contractions now pass `optimize=True`, and the
+  curvature is contracted in two steps, since einsum's path search keeps to its inputs' largest
+  size and otherwise falls back to that loop. The read's three arrays move by at most 1.3e-14 of
+  their largest entry and the tube by 1.2e-14 of itself; the schedule and every certificate field
+  are the same bit for bit, but the experimental `tube_per_log_spread`, whose entries move by at
+  most 8e-9, 1.5e-4 of one of its smallest, 5.4e-5.
 
 ### Documentation
 
@@ -103,6 +179,23 @@ experimental may change in any minor release (`docs/api/index.md`).
   The refusal for a draw without rank admits every draw that is not zero. The Anderson-Rubin test of
   `ivmodels` 0.10.0 on the same logs is the oracle, run apart from the library
   (`validation/dither_check_size.py`).
+
+## [1.7.1] — 2026-12-10
+
+A patch release of one fix, so that mixdyn can raise its floor past it.
+
+### Fixed
+
+- **`allocate(schedule=True)` plans a curve steep at zero spend through a fast kernel's tail.** A
+  kernel of retention 0.008 carries a plan's spend into the 103 periods after it at down to
+  `1e-213` of it, where a Hill of slope 0.49 has a curvature of `z^-1.51`, about `1e325`, past a
+  double. The curvature of the schedule there is a sum of terms below `1e-100`, but `inf` times a
+  tangent made it nan, and the Newton polish raised `LinAlgError`; mixdyn's `plan_flighting` met
+  it on a posterior draw. The producer was `chc.response`'s power, whose slopes the 0.10.0 fix kept
+  finite at a zero base only: a power below 0 is now read no nearer zero than the base where it
+  reaches `eps * max`. A curve's own value, a power above 0, is unchanged, and so is a slope
+  anywhere it is finite and below `eps * max`. The schedule's curvature agrees with Maxima's sum
+  over the 107 periods at 60 digits within 6.2e-16 (`validation/response_curves.mac`, STEP 13).
 
 ## [1.7.0] — 2026-12-05
 
@@ -9395,6 +9488,7 @@ as interventions, not correlations.
 - **Tooling** — `src`-layout, `uv`-managed, `py.typed`; `ruff` + astral `ty` gates; CI test matrix on
   Python 3.12 / 3.13 / 3.14.
 
+[1.7.1]: https://github.com/causaldyn/causal-hybrid-control/releases/tag/v1.7.1
 [1.7.0]: https://github.com/causaldyn/causal-hybrid-control/releases/tag/v1.7.0
 [1.6.0]: https://github.com/causaldyn/causal-hybrid-control/releases/tag/v1.6.0
 [1.5.0]: https://github.com/causaldyn/causal-hybrid-control/releases/tag/v1.5.0

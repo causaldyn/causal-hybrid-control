@@ -68,7 +68,7 @@ dependency of the wheel. `uv run python scripts/dynamics_id_demo.py`
 ## Planning and control
 
 [`cost`](api/cost.md), [`control`](api/control.md), [`mpc`](api/mpc.md),
-[`splitting`](api/splitting.md), [`plan`](api/plan.md)
+[`splitting`](api/splitting.md), [`plan`](api/plan.md), [`economic`](api/economic.md)
 
 A Bolza objective. Projected-gradient optimal control and a bound-constrained quasi-Newton
 (`lbfgs_box_control`), sharing the same discrete-adjoint gradient, with `box_stationarity` as the
@@ -89,6 +89,13 @@ verdict is the audit's, which the plan carries as `plan.safety`, because a solve
 budget can come back short of the condition. With no error model supplied, the certificate reports
 `not_evaluated` rather than a vacuous full-horizon pass, and with an infinite `tolerance`,
 `no_tolerance`; `causal_plan`'s default `tolerance` is 1, one unit of the state.
+
+An economic value is planned apart, in `economic` (experimental): a period's value linear in the
+outcomes, in the levers and in their products, such as a fare factor times its riders, on outcomes
+affine in the levers, under guardrails on a horizon's sums of the outcomes. `economic_plan` plans
+it only where it is concave in the levers, and refuses otherwise. Its certificate bounds the plan's
+shortfall from the best plan by a duality gap
+([An economic objective](concepts/economic-objective.md)).
 
 ## Decisions from a panel
 

@@ -75,6 +75,8 @@ nav:
       - Certificates: concepts/certificates.md
       - The sensitivity level Γ: concepts/gamma.md
       - The dtype policy: concepts/dtype-policy.md
+      - An economic objective: concepts/economic-objective.md
+      - Confidence sequences: concepts/confidence-sequences.md
   - Tutorials:
       - tutorials/index.md
       - tutorials/00_start_here.md
@@ -96,6 +98,7 @@ nav:
       - case-studies/media-budgets.md
       - case-studies/marketplace-dispatch.md
       - case-studies/driver-supply.md
+      - case-studies/incentive-budget.md
       - case-studies/confounded-incentives.md
       - case-studies/boptest.md
   - API reference:
@@ -145,6 +148,7 @@ nav:
           - api/claim.md
           - api/discovery.md
           - api/dlm.md
+          - api/economic.md
           - api/experiment.md
           - api/games.md
           - api/geo_world.md

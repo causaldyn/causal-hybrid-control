@@ -134,6 +134,7 @@ failures, when the tests were first written (names relative to `chc`):
 | `barrier_feasibility.v` | `barrier` | `test_formal_control.py` |
 | `barrier_feasibility_lift.v` | `sensitivity` | `test_formal_control.py` |
 | `barrier_room.mac` | `plan._barrier_room` | `test_formal_seams.py` |
+| `betting_confidence_sequence.mac` | `gate.betting_eprocess`, `gate.confidence_sequence`, `gate.ebh` | `test_gate_eprocess.py` |
 | `c2_end_to_end.mac` | `regret.end_to_end_c2_certificate` | `test_formal_regret_b.py` |
 | `c2_end_to_end.v` | `regret.ce_explicit_constant_certificate`, `regret.end_to_end_c2_certificate` | `test_formal_regret_a.py, test_formal_regret_b.py` |
 | `capped_exploration.v` | `regret.capped_exploration_policy` | `test_formal_regret_a.py` |
@@ -194,6 +195,7 @@ failures, when the tests were first written (names relative to `chc`):
 | `doubly_robust.v` | `regret.doubly_robust_control_certificate` | `test_formal_regret_b.py` |
 | `dynamic_causal_mpc.mac` | `regret.dynamic_causal_regret_certificate` | `test_formal_regret_b.py` |
 | `dynamic_causal_mpc.v` | `regret.dynamic_causal_regret_certificate` | `test_formal_regret_b.py` |
+| `economic_plan.mac` | `economic._condense`, `economic._gap`, `economic.economic_plan` | `test_economic.py` |
 | `ensemble_control.mac` | `regret.ensemble_control_certificate` | `test_formal_regret_b.py` |
 | `ensemble_control.v` | `regret.ensemble_control_certificate` | `test_formal_regret_b.py` |
 | `envelope_nonconvexity.mac` | `response.Saturation.nonconvexity` | `test_formal_estimation.py` |

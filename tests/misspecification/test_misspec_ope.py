@@ -3,7 +3,9 @@
 :func:`~chc.evaluation.evaluate_plan` reports a nominal 95 % interval for the stationary cost of a
 plan, from one run logged by another policy, or refuses with
 :class:`~chc.evaluation.InfeasibleEvaluation`. The contract read here: the interval covers the
-plan's true cost on 95 % of logs of 20 000 steps, or the evaluation refuses.
+plan's true cost on 95 % of logs of 20 000 steps, or the evaluation refuses. A schedule's, read by
+``"dr"`` and ``"fqe"`` over episodes, is the same contract on logs of 2000 episodes, for its
+expected cost over their five steps.
 
 Each test reads 200 logs from its block of seeds (:mod:`_misspec_counts`) and counts the logs
 covered and refused apart. The logs covered or refused have the floor 179, below which a count of
@@ -40,7 +42,14 @@ from scipy.stats import chi2
 
 from chc.cost import QuadraticCost
 from chc.decision import Lever, Target, prescribe
-from chc.evaluation import AffinePolicy, InfeasibleEvaluation, LinearGaussianPlant, evaluate_plan
+from chc.evaluation import (
+    AffinePolicy,
+    AffineSchedule,
+    InfeasibleEvaluation,
+    InitialLaw,
+    LinearGaussianPlant,
+    evaluate_plan,
+)
 from chc.graph import CausalGraph
 from chc.panel import Panel
 
@@ -191,6 +200,184 @@ def test_a_plan_outside_the_logged_actions_is_covered_or_refused(
     floors fail a block with probability 0.60, 0.27 and 0.30."""
     found = _read(method, _plan(offset), MARKET)
     _holds_or_refuses(found, "0.95" if method == "mis" else "0.92")
+
+
+# ---- a schedule over episodes, read by "dr" and "fqe"
+
+# Each log is 2000 episodes of five steps from N((1, 0.5), 0.2 I) under the logger widened to
+# variance 1, scored against a target that moves every step. The ramp is tests/test_evaluation.py's.
+EPISODES, HORIZON = 2000, 5
+START = InitialLaw(np.array([1.0, 0.5]), 0.2 * np.eye(2))
+WIDE = AffinePolicy(LOGGER.gain, LOGGER.offset, np.array([[1.0]]))
+MOVING = QuadraticCost(
+    Q=jnp.asarray(Q),
+    R=jnp.asarray(R),
+    Qf=jnp.asarray(Q),
+    x_target=jnp.asarray(np.linspace([0.5, 0.0], [-0.3, 0.4], HORIZON + 1)),
+)
+RAMP = AffineSchedule(
+    np.stack([(0.4 + 0.3 * t) * GAIN for t in range(HORIZON)]),
+    np.linspace(0.3, -0.2, HORIZON)[:, None],
+    np.zeros((1, 1)),
+)
+DITHERED = AffineSchedule(RAMP.gains, RAMP.offsets, np.array([[0.25]]))
+
+
+def _shifted(shift: float) -> AffineSchedule:
+    return AffineSchedule(RAMP.gains, RAMP.offsets + shift, RAMP.covariance)
+
+
+def _schedule_value(plan: AffineSchedule) -> float:
+    """The schedule's expected cost on the market, each step against its own target, by
+    covariance propagation."""
+    targets = np.asarray(MOVING.x_target)
+    mean, covariance, total = START.mean, START.covariance, 0.0
+    for t in range(HORIZON):
+        gain, offset = plan.gains[t], plan.offsets[t]
+        action_mean = gain @ mean + offset
+        action_covariance = gain @ covariance @ gain.T + plan.covariance
+        dx = mean - targets[t]
+        total += 0.5 * float(
+            np.trace(Q @ covariance)
+            + dx @ Q @ dx
+            + np.trace(R @ action_covariance)
+            + action_mean @ R @ action_mean
+        )
+        loop = MARKET.a + MARKET.b @ gain
+        mean = loop @ mean + MARKET.b @ offset + MARKET.offset
+        covariance = (
+            loop @ covariance @ loop.T + MARKET.b @ plan.covariance @ MARKET.b.T + MARKET.noise
+        )
+    return total
+
+
+def _rollouts(
+    policy: AffinePolicy | AffineSchedule, runs: int, saturation: float, rng: np.random.Generator
+) -> tuple[np.ndarray, np.ndarray]:
+    """``runs`` episodes of ``policy`` on the market from ``START``; the plant takes the action
+    clipped to ``[-saturation, saturation]``, and ``u`` is the action asked for."""
+    noise = np.linalg.cholesky(MARKET.noise)
+    start = np.linalg.cholesky(START.covariance)
+    x, u = np.empty((runs, HORIZON + 1, 2)), np.empty((runs, HORIZON, 1))
+    x[:, 0] = START.mean + rng.standard_normal((runs, 2)) @ start.T
+    for t in range(HORIZON):
+        step = policy if isinstance(policy, AffinePolicy) else policy.step(t)
+        u[:, t] = (
+            x[:, t] @ step.gain.T
+            + step.offset
+            + rng.standard_normal((runs, 1)) * math.sqrt(step.covariance[0, 0])
+        )
+        x[:, t + 1] = (
+            x[:, t] @ MARKET.a.T
+            + np.clip(u[:, t], -saturation, saturation) @ MARKET.b.T
+            + MARKET.offset
+            + rng.standard_normal((runs, 2)) @ noise.T
+        )
+    return x, u
+
+
+@functools.cache
+def _episodes(seed: int, saturation: float) -> dict[str, np.ndarray]:
+    """One log of the wide logger, from the seed ``300000 + seed``."""
+    x, u = _rollouts(WIDE, EPISODES, saturation, np.random.default_rng(300_000 + seed))
+    return {"x": x, "u": u}
+
+
+@functools.cache
+def _saturated_value(dithered: bool) -> float:
+    """The ramp's expected cost, dithered or not, where the plant saturates at 1, from 1 000 000
+    of its episodes: 2.4347 and 1.6785, Monte Carlo standard errors 0.0014 and 0.0011."""
+    plan, seed = (DITHERED, 299_999) if dithered else (RAMP, 299_998)
+    x, u = _rollouts(plan, 1_000_000, 1.0, np.random.default_rng(seed))
+    dx = x[:, :-1] - np.asarray(MOVING.x_target)[:-1]
+    paid = 0.5 * (np.einsum("eti,ij,etj->e", dx, Q, dx) + np.einsum("eti,ij,etj->e", u, R, u))
+    return float(paid.mean())
+
+
+def _read_episodes(
+    method: str,
+    plan: AffineSchedule,
+    model: LinearGaussianPlant,
+    truth: float,
+    saturation: float = math.inf,
+) -> Outcomes:
+    """As :func:`_read`, over the episodes' logs of the block."""
+    covered, refused, z = [], [], []
+    for seed in seeds(0):
+        try:
+            low, high = evaluate_plan(
+                _episodes(seed, saturation),
+                plan,
+                method,  # type: ignore[arg-type]
+                plant=model,
+                cost=MOVING,
+            ).interval
+        except InfeasibleEvaluation:
+            covered.append(False)
+            refused.append(True)
+            continue
+        covered.append(low <= truth <= high)
+        refused.append(False)
+        z.append(1.96 * (0.5 * (low + high) - truth) / (0.5 * (high - low)))
+    return Outcomes(np.array(covered), np.array(refused), np.array(z))
+
+
+@pytest.mark.parametrize("method", ["dr", "fqe"])
+def test_a_schedules_interval_covers_under_a_wrong_model(method: str) -> None:
+    """The model's ``A[0, 0]`` is off by 0.1, as above, ``p0 = 0.95``. Over episodes ``"fqe"``
+    reads no model, and ``"dr"`` reads it only for its certificate and its ``tau``; on these logs
+    both read as they do on the true model. Block 0: ``"dr"`` covered 187 and ``"fqe"`` 188,
+    refused none, sum of ``z^2`` 227.2 and 222.8. Over 1000 logs, covered 0.948 and 0.952. An
+    interval 0.8 times its own covers ``p1`` = 0.877 and 0.887, where the floor fails a block with
+    probability 0.74 and 0.59."""
+    found = _read_episodes(method, RAMP, _wrong(0.1), _schedule_value(RAMP))
+    _holds_or_refuses(found, "0.95")
+    assert found.refused.sum() <= REFUSED, found
+    assert np.sum(found.z**2) <= Z_SQUARED, found
+
+
+@pytest.mark.parametrize("method", ["dr", "fqe"])
+@pytest.mark.parametrize("shift", [1.0, 3.0])
+def test_a_schedule_outside_the_logged_actions_is_covered_or_refused(
+    method: str, shift: float
+) -> None:
+    """The ramp's offsets moved by 1 or 3, where the logger's dither has sd 1. ``"dr"`` is
+    certified by ``"pdis"``'s weights, whose second moment over five steps leaves too few effective
+    episodes at either, and refuses every log. ``"fqe"``'s restricted chi-square reads only the
+    quadratic features, so it evaluates the move by 1: block 0, covered 193; over 1000 logs,
+    0.939. At 3 it refuses every log too. An interval 0.8 times its own covers ``p1 = 0.878`` at
+    1, where the floor fails a block with probability 0.73."""
+    plan = _shifted(shift)
+    found = _read_episodes(method, plan, MARKET, _schedule_value(plan))
+    _holds_or_refuses(found, "0.95")
+
+
+def test_dr_covers_a_schedule_on_a_plant_that_saturates_its_action() -> None:
+    """The plant clips the action at 1, outside the class, and the log holds the action asked
+    for. The plan is the ramp dithered at variance 0.25, read without smoothing, so ``"dr"``'s
+    weights are the plan's own against the logger's, right whatever the plant, and the fit's
+    error averages out under them. ``p0 = 0.95``. Block 0: covered 183, refused none. Over 1000
+    logs, covered 0.949, where ``"pdis"`` covered 0.946 and ``"fqe"``, which reads the fit alone,
+    0.055. An interval 0.8 times its own covers ``p1 = 0.878``, where the floor fails a block with
+    probability 0.73."""
+    found = _read_episodes("dr", DITHERED, MARKET, _saturated_value(dithered=True), saturation=1.0)
+    _holds_or_refuses(found, "0.95")
+    assert found.refused.sum() <= REFUSED, found
+
+
+def test_a_deterministic_schedule_on_a_plant_that_saturates_is_outside_dr_s_contract() -> None:
+    """The edge of what ``"dr"`` over episodes holds. It reads a deterministic plan through
+    weights smoothed by ``tau``, against the plan's own fitted Q, which on the class costs
+    ``-tau^2`` times the fit's sampling error in its curvature in the action. On the plant that
+    clips the action, that error does not shrink with the logs, and the interval does not carry
+    it. On the ramp, deterministic, ``"dr"`` covered none of block 0's logs, its ``z`` near 9, and
+    none of 1000; ``"fqe"`` none either. ``"pdis"`` subtracts the model's ``tau^2 beta_hat`` and,
+    at its default ``model_error=1``, carries all of it: it covered every log."""
+    truth = _saturated_value(dithered=False)
+    dr = _read_episodes("dr", RAMP, MARKET, truth, saturation=1.0)
+    pdis = _read_episodes("pdis", RAMP, MARKET, truth, saturation=1.0)
+    assert dr.covered.sum() <= at_most("0.05"), dr
+    _holds_or_refuses(pdis, "0.95")
 
 
 # ---- a plan made on groups, evaluated by Prescription.evaluate
