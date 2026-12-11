@@ -60,10 +60,11 @@ from chc.uncertainty import (
 
 FORMAL_LINKS = {
     "chc.allocation.decision_weight": {
-        "cites": ("allocation_decision_weight.mac",),
+        "cites": ("allocation_decision_weight.mac", "decision_weight_projection.mac"),
         "tests": (
             "test_allocation_weight_is_the_hessian_of_the_realised_loss",
             "test_allocation_weight_ignores_an_error_that_leaves_the_plan",
+            "test_allocation_decision_weight.py::test_three_channels_weigh_as_maxima_s_projection",
         ),
     },
     "chc.barrier": {

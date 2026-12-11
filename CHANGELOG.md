@@ -9,6 +9,11 @@ experimental may change in any minor release (`docs/api/index.md`).
 
 ### Added
 
+- `validation/decision_weight_projection.mac`: the plan move behind `chc.allocation.decision_weight`
+  is the projection of the unconstrained moves on the budget's tangent space in the curvature
+  metric, derived for three channels; for three Michaelis-Menten channels the exact best split's
+  Jacobian equals it and the loss's Hessian equals the weight. A test holds the weight's
+  coefficient block to Maxima's numbers.
 - **`chc.economic`** (experimental), a planner for an economic value under guardrails on a
   horizon's sums. A period's value is `a_k'y_k + b_k'u_k + u_k'C_k y_k` (`BilinearValue`): what an
   outcome is worth, what a lever is worth or costs, and what a lever times an outcome is worth,

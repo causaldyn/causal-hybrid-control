@@ -180,6 +180,7 @@ failures, when the tests were first written (names relative to `chc`):
 | `convection_diffusion.v` | `galerkin`, `galerkin.convection_diffusion_certificate` | `test_formal_fields.py` |
 | `convex_port_hamiltonian.mac` | `residual.PortHamiltonianResidual`, `residual._ConvexEnergy`, `residual.convex_energy_certificate` | `test_formal_fields.py` |
 | `convex_port_hamiltonian.v` | `residual._critical_points`, `residual.convex_energy_certificate` | `test_formal_fields.py` |
+| `decision_weight_projection.mac` | `allocation.decision_weight` | `test_allocation_decision_weight.py` |
 | `delay_ball.mac` | `delay.delay_design_loss` | `test_formal_estimation.py` |
 | `delay_estimate_bias.mac` | `irf.peak_lag` | `test_formal_estimation.py` |
 | `delay_interval_resolution.mac` | `irf.delay_estimate` | `test_formal_estimation.py, test_irf.py` |
