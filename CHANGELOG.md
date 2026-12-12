@@ -14,6 +14,13 @@ experimental may change in any minor release (`docs/api/index.md`).
   metric, derived for three channels; for three Michaelis-Menten channels the exact best split's
   Jacobian equals it and the loss's Hessian equals the weight. A test holds the weight's
   coefficient block to Maxima's numbers.
+- `validation/double_integrator_mintime.mac` derives the double integrator's minimum time that
+  `chc.research.mintime.double_integrator_min_time` returns: the HJB residual on both sides of the
+  switching curve, continuity across it, and `T(1, 1/2) = 2.62132034355964257320` by direct
+  integration, which a test pins to 1e-12. It also shows `T` is only Hoelder-1/2 at the origin.
+  A grid value function was tried and not added: on this plant a semi-Lagrangian value iteration
+  read `T(1, 1/2)` 0.38 too high at 401 nodes an axis with the origin as the target, and with a
+  ball of radius 1/20 its sup error fell at order 0.41-0.43 against the 0.5 it was held to.
 - **`chc.economic`** (experimental), a planner for an economic value under guardrails on a
   horizon's sums. A period's value is `a_k'y_k + b_k'u_k + u_k'C_k y_k` (`BilinearValue`): what an
   outcome is worth, what a lever is worth or costs, and what a lever times an outcome is worth,
@@ -135,6 +142,11 @@ experimental may change in any minor release (`docs/api/index.md`).
 
 ### Fixed
 
+- `validation/run_all.sh` fails a derivation that does not finish in time. It ignored
+  `timeout`'s status, so a derivation cut off counted as complete, and SBCL can ignore SIGTERM
+  inside a long simplification, so the run hung instead: `allocation_decision_weight.mac` STEP 2b
+  under a local Maxima 5.50post. `timeout` now follows with SIGKILL after 30 s, and
+  `RUN_ALL_TIMEOUT` sets the limit (900 s).
 - **`prescribe(dither=)`'s check refuses a draw of zeros under the spline nuisance.** The
   instrument's relevance read its push as the first stage's fit of the actions less the
   nuisances' fit of that: two fits of one span of the states, in the spline's raw truncated

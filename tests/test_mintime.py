@@ -29,6 +29,11 @@ def test_closed_form_min_time_matches_a_feedback_simulation(x0: float, v0: float
     assert _feedback_time_to_origin(x0, v0, 1.0) == pytest.approx(analytic, abs=0.01)
 
 
+def test_the_validation_value_is_pinned() -> None:
+    """``validation/double_integrator_mintime.mac``, STEP 1: T(1, 1/2) by direct integration."""
+    assert double_integrator_min_time(1.0, 0.5) == pytest.approx(2.6213203435596425732, abs=1e-12)
+
+
 def test_rest_to_rest_time_is_two_root_distance() -> None:
     for x0 in (0.5, 1.0, 4.0):
         assert double_integrator_min_time(x0, 0.0, 1.0) == pytest.approx(2.0 * math.sqrt(x0))
