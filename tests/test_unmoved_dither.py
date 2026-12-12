@@ -56,7 +56,8 @@ def test_two_levers_that_cost_alike_take_the_rational_optimum() -> None:
     assert method == "numeric"
     assert 0.0 <= gap <= 1e-9
     np.testing.assert_allclose(v, 5 / 22 * np.outer(D, D), rtol=0.0, atol=NUMERIC)
-    assert scale == pytest.approx(25 / 484, rel=1e-8)
+    # the weight is read off the same L-BFGS iterate as v, so it holds to that iterate's NUMERIC
+    assert scale == pytest.approx(25 / 484, rel=NUMERIC)
     white = _isotropic_dither(np.eye(2), TOGETHER, 32 / 5)
     assert white == pytest.approx((math.sqrt(89.0) - 3.0) / 32.0, rel=1e-12)
     assert float(np.trace(v)) / (2.0 * white) == pytest.approx(0.56518096054803, rel=NUMERIC)
@@ -68,7 +69,7 @@ def test_a_rank_one_optimum_matches_the_forty_digit_solution() -> None:
     y = np.array([0.2765121020868903523849627714326737845607, -0.4030652020700044909815173116869])
     assert method == "numeric"
     np.testing.assert_allclose(v, np.outer(y, y), rtol=0.0, atol=NUMERIC)
-    assert scale == pytest.approx(0.0213535623753369366321865662162, rel=1e-8)
+    assert scale == pytest.approx(0.0213535623753369366321865662162, rel=NUMERIC)
     error = _dither_value(v, np.zeros((2, 2)), np.eye(2), TOGETHER)
     assert error == pytest.approx(6.4, rel=NUMERIC)
     # The numeric route is exact to its certified gap, not to rounding: L-BFGS stops at another
