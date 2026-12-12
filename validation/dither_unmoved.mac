@@ -1,0 +1,181 @@
+/* The least-cost dither along the directions a log never moved: dither_covariance.mac's closed
+   form on a prior of deficient rank.
+
+   Setting (chc.experiment.unmoved_dither). The fit's prior precision P >= 0 is zero along the span
+   N of the lever directions the log never moved. A dither of covariance V costs tr(C V) and leaves
+   the error tr(Q (P + V)^-1), C and Q positive definite; the design is the least tr(C V) over
+   V >= 0 at an error E, whose KKT conditions are dither_covariance's at the weight lambda Q:
+   G = C - lambda M^-1 Q M^-1 >= 0 and G V = 0, M = P + V. Where M* = C^-1 # (lambda Q) clears P,
+   V = M* - P; where it does not, the optimum has no closed form, but it tends to one as P grows
+   along its range.
+
+     STEP 1  the limit of the inverse: as g grows, (g a a' + V)^-1 tends to d d' / (d' V d), d
+             orthogonal to a, symbolic on 2 x 2. So the error tends to tr(Q d d') / (d' V d): only
+             the dither's move along d counts.
+     STEP 2  the cheapest V with d' V d = s costs s / k, k = d' C^-1 d, at
+             V* = s C^-1 d d' C^-1 / k^2, symbolic on 2 x 2: H = C - d d' / k is >= 0 (det H = 0,
+             tr H >= 0 by Cauchy-Schwarz), H C^-1 d = 0, and tr(C V) = tr(H V) + d' V d / k for
+             every V, so tr(C V) >= s / k on V >= 0. With r directions, a basis U and K = U' C^-1 U,
+             V* = C^-1 U K^-1 S K^-1 U' C^-1 has U' V* U = S and costs tr(K^-1 S), the Schur
+             complement's price, on a 3 x 3 C with S symbolic.
+     STEP 3  the limit's optimum at an error E: on one direction, s = q_dd / E and cost
+             q_dd / (k E); the white dither v I of that error costs tr(C) q_dd / E; the ratio
+             1 / (k tr C) is 1/2 at C = I and 2/15 at C = [[2, 1], [1, 1]], d = (1, -1)/sqrt 2.
+             On two directions S* = K # (U' Q U) solves S K^-1 S = U' Q U, and its cost and its
+             error are both tr R, R = (K^-1/2 U'QU K^-1/2)^1/2.
+     STEP 4  a finite prior the closed form does not clear, P = [[1, 1], [1, 1]] / 4, Q = I, E = 32/5:
+             (a) at C = I the optimum is V = (5/22) d d', lambda = 25/484, in rationals, and the
+             white dither of that error is v = (sqrt 89 - 3) / 32; (b) at C = [[2, 1], [1, 1]] it
+             is rank one, V = y y', found by Newton on the KKT conditions in 40 digits: G >= 0,
+             G y = 0, error E.
+     STEP 5  a prior of rank one the closed form clears: C = [[2, 1], [1, 1]],
+             Q = [[1, -1/2], [-1/2, 2]], P = [[1, 1], [1, 1]] / 20, E = 1: M* = T C^-1 # Q,
+             T = sqrt(3 + sqrt 7), M* - P > 0, and the cost is 3 + sqrt 7 - 1/4.
+
+   Run: timeout 300 maxima --very-quiet -Q -b validation/dither_unmoved.mac */
+
+display2d : false$
+linel : 110$
+ratprint : false$
+fpprec : 40$
+
+verdict(ok) := if ok then "(PASS)" else "(FAIL)"$
+/* the symmetric square root of a 2 x 2 positive definite N */
+root2(N) := (N + sqrt(determinant(N))*ident(2))/sqrt(mat_trace(N) + 2*sqrt(determinant(N)))$
+Z2 : zeromatrix(2, 2)$
+
+/* ===== STEP 1: the limit of the inverse ===== */
+print("=== STEP 1: (g a a' + V)^-1 tends to d d' / (d' V d) ===")$
+a : matrix([a1], [a2])$
+d : matrix([-a2], [a1])$
+V : matrix([v1, v2], [v2, v3])$
+/* g = 1/h: the entries are rational in h, and the denominator at h = 0 is (d' V d)(a' a) */
+inverse1 : ratsimp(subst(g = 1/h, invert(g*a . transpose(a) + V)))$
+limit1 : ratsimp(subst(h = 0, inverse1))$
+claimed1 : d . transpose(d) / (transpose(d) . V . d)$
+print("STEP 1 lim (g a a' + V)^-1 - d d' / (d' V d) =", ratsimp(limit1 - claimed1),
+      verdict(ratsimp(limit1 - claimed1) = Z2))$
+
+/* ===== STEP 2: the cheapest dither of a given move along N ===== */
+print("=== STEP 2: the Schur complement prices a move along N ===")$
+C : matrix([c1, c2], [c2, c3])$
+u : matrix([d1], [d2])$
+Ci : invert(C)$
+k : ratsimp(transpose(u) . Ci . u)$
+Vs : s * Ci . u . transpose(u) . Ci / k^2$
+print("STEP 2a d' V* d - s =", ratsimp(transpose(u) . Vs . u - s), "; tr(C V*) - s / k =",
+      ratsimp(mat_trace(C . Vs) - s/k),
+      verdict(ratsimp(transpose(u) . Vs . u - s) = 0 and ratsimp(mat_trace(C . Vs) - s/k) = 0))$
+H : C - u . transpose(u) / k$
+print("STEP 2b det H =", ratsimp(determinant(H)), "; H C^-1 d =", ratsimp(H . Ci . u),
+      verdict(ratsimp(determinant(H)) = 0 and ratsimp(H . Ci . u) = zeromatrix(2, 1)))$
+split2 : ratsimp(mat_trace(C . V) - mat_trace(H . V) - transpose(u) . V . u / k)$
+print("STEP 2c tr(C V) - tr(H V) - d' V d / k =", split2, verdict(split2 = 0))$
+print("        tr H = tr C - |d|^2 / k >= 0: |d|^2 = (C^1/2 d)'(C^-1/2 d) <= tr C k by Cauchy-Schwarz,")$
+print("        so H >= 0 and tr(C V) >= d' V d / k on V >= 0: V* is the cheapest")$
+C3 : matrix([3, 1, 0], [1, 2, 1], [0, 1, 2])$
+U3 : matrix([1, 0], [1, 1], [0, 1])$
+S3 : matrix([s1, s2], [s2, s3])$
+C3i : invert(C3)$
+K3 : transpose(U3) . C3i . U3$
+K3i : invert(K3)$
+V3 : C3i . U3 . K3i . S3 . K3i . transpose(U3) . C3i$
+H3 : C3 - U3 . K3i . transpose(U3)$
+ev3 : eigenvalues(H3)[1]$
+print("STEP 2d r = 2 on a 3 x 3 C: U' V* U - S =", ratsimp(transpose(U3) . V3 . U3 - S3),
+      "; tr(C V*) - tr(K^-1 S) =", ratsimp(mat_trace(C3 . V3) - mat_trace(K3i . S3)),
+      "; H C^-1 U =", ratsimp(H3 . C3i . U3), "; eigenvalues of H", ev3,
+      verdict(ratsimp(transpose(U3) . V3 . U3 - S3) = Z2
+              and ratsimp(mat_trace(C3 . V3) - mat_trace(K3i . S3)) = 0
+              and ratsimp(H3 . C3i . U3) = zeromatrix(3, 2)
+              and every(lambda([e], is(e >= 0)), ev3)))$
+
+/* ===== STEP 3: the limit's optimum at an error E ===== */
+print("=== STEP 3: the limit's least cost against the white dither's ===")$
+/* one direction: error q_dd / s, cost s / k, white error q_dd / v (|d| = 1), cost v tr C */
+ratio(Cm, dv) := 1/((transpose(dv) . invert(Cm) . dv) * mat_trace(Cm))$
+dd : matrix([1], [-1]) / sqrt(2)$
+r3a : ratsimp(ratio(ident(2), dd))$
+r3b : ratsimp(ratio(matrix([2, 1], [1, 1]), dd))$
+print("STEP 3a least cost q_dd / (k E) over white tr(C) q_dd / E = 1 / (k tr C): at C = I", r3a,
+      "; at C = [[2, 1], [1, 1]]", r3b, verdict(r3a = 1/2 and r3b = 2/15))$
+Qn : transpose(U3) . U3$
+Kh : root2(K3)$
+R3 : root2(invert(Kh) . Qn . invert(Kh))$
+Sstar : Kh . R3 . Kh$
+gap3 : bfloat(Sstar . K3i . Sstar - Qn)$
+cost3 : bfloat(mat_trace(K3i . Sstar))$
+error3 : bfloat(mat_trace(Qn . invert(Sstar)))$
+print("STEP 3b r = 2, Q = I: S* K^-1 S* - U'QU =", gap3, "; cost", cost3, "; error", error3,
+      "; tr R", bfloat(mat_trace(R3)),
+      verdict(lmax(map(abs, list_matrix_entries(gap3))) < 1b-35
+              and abs(cost3 - bfloat(mat_trace(R3))) < 1b-35
+              and abs(error3 - bfloat(mat_trace(R3))) < 1b-35))$
+
+/* ===== STEP 4: a finite prior the closed form does not clear ===== */
+print("=== STEP 4: P = [[1, 1], [1, 1]] / 4, Q = I, E = 32/5 ===")$
+P4 : matrix([1, 1], [1, 1]) / 4$
+E4 : 32/5$
+d4 : matrix([1], [-1]) / sqrt(2)$
+V4a : (5/22) * d4 . transpose(d4)$
+M4a : P4 + V4a$
+lambda4a : 25/484$
+G4a : ratsimp(ident(2) - lambda4a * invert(M4a) . invert(M4a))$
+ev4a : eigenvalues(G4a)[1]$
+print("STEP 4a C = I: V = (5/22) d d', lambda = 25/484: error", ratsimp(mat_trace(invert(M4a))),
+      "; G V =", ratsimp(G4a . V4a), "; eigenvalues of G", ev4a, "; cost", mat_trace(V4a),
+      verdict(ratsimp(mat_trace(invert(M4a))) = E4 and ratsimp(G4a . V4a) = Z2
+              and every(lambda([e], is(e >= 0)), ev4a)))$
+/* the closed form does not clear P here: sqrt(lambda) I - P has a negative eigenvalue */
+print("        sqrt(lambda) I - P has eigenvalues", eigenvalues(sqrt(lambda4a)*ident(2) - P4)[1],
+      verdict(some(lambda([e], is(e < 0)), eigenvalues(sqrt(lambda4a)*ident(2) - P4)[1])))$
+white4 : (sqrt(89) - 3)/32$
+werr4 : ratsimp(radcan(mat_trace(invert(P4 + white4*ident(2)))))$
+print("        white v = (sqrt 89 - 3) / 32 =", bfloat(white4), "; its error", werr4,
+      "; cost ratio", bfloat((5/22)/(2*white4)), verdict(werr4 = E4))$
+C4 : matrix([2, 1], [1, 1])$
+y : matrix([y1], [y2])$
+M4 : P4 + y . transpose(y)$
+Mi4 : invert(M4)$
+kkt4 : (C4 - lam * Mi4 . Mi4) . y$
+load(mnewton)$
+newtonepsilon : 1b-35$
+newtonmaxiter : 200$
+sol4 : mnewton([kkt4[1, 1], kkt4[2, 1], mat_trace(Mi4) - E4], [y1, y2, lam], [0.2765, -0.4031, 0.02135])$
+Y4 : bfloat(subst(sol4[1], y))$
+V4 : Y4 . transpose(Y4)$
+L4 : bfloat(subst(sol4[1], lam))$
+Mb4 : P4 + V4$
+G4 : C4 - L4 * invert(Mb4) . invert(Mb4)$
+tr4 : bfloat(mat_trace(G4))$
+det4 : bfloat(determinant(G4))$
+big4 : (tr4 + sqrt(tr4^2 - 4*det4))/2$
+cost4 : bfloat(mat_trace(C4 . V4))$
+print("STEP 4b C = [[2, 1], [1, 1]]: y =", list_matrix_entries(Y4), "; lambda =", L4)$
+print("        V = y y' =", V4)$
+print("        cost tr(C V) =", cost4, "; error", bfloat(mat_trace(invert(Mb4))))$
+print("        eigenvalues of G:", [det4/big4, big4], "; G y =", bfloat(G4 . Y4),
+      verdict(every(lambda([e], e > -1b-30), [det4/big4, big4])
+              and every(lambda([e], abs(e) < 1b-30), list_matrix_entries(bfloat(G4 . Y4)))
+              and abs(bfloat(mat_trace(invert(Mb4))) - E4) < 1b-30))$
+print("        against the numeric route's 0.092474629715847:",
+      verdict(abs(cost4 - 0.092474629715847b0) < 1b-12))$
+print("        white: the same v as at C = I, cost 3 v =", bfloat(3*white4), "; ratio",
+      bfloat(cost4/(3*white4)))$
+
+/* ===== STEP 5: a prior of rank one the closed form clears ===== */
+print("=== STEP 5: P = [[1, 1], [1, 1]] / 20, E = 1: M* - P > 0 ===")$
+C5 : matrix([2, 1], [1, 1])$
+Q5 : matrix([1, -1/2], [-1/2, 2])$
+P5 : matrix([1, 1], [1, 1]) / 20$
+Ch5 : root2(C5)$
+M1 : invert(Ch5) . root2(Ch5 . Q5 . Ch5) . invert(Ch5)$
+T5 : sqrt(3 + sqrt(7))$
+Mstar5 : T5 * M1$
+ev5 : float(eigenvalues(Mstar5 - P5)[1])$
+err5 : bfloat(mat_trace(Q5 . invert(Mstar5)))$
+cost5 : bfloat(mat_trace(C5 . (Mstar5 - P5)))$
+print("STEP 5 eigenvalues of M* - P:", ev5, "; error", err5, "; cost", cost5,
+      "; 3 + sqrt 7 - 1/4 =", bfloat(3 + sqrt(7) - 1/4),
+      verdict(every(lambda([e], e > 0), ev5) and abs(err5 - 1) < 1b-35
+              and abs(cost5 - bfloat(3 + sqrt(7) - 1/4)) < 1b-35))$
