@@ -1,7 +1,9 @@
 # Theory
 
-The papers that develop the results behind the library are not public yet, and this page will link
-them once they are. What is public, and ships in every source distribution, is the formal and
+One of the papers that develop the results behind the library is public: the exploration paper,
+[arXiv:2612.11287](https://arxiv.org/abs/2612.11287), whose results [map to functions
+below](#the-exploration-papers-results-in-the-library). This page will link the others once they
+are public. What is public, and ships in every source distribution, is the formal and
 symbolic layer behind them: Rocq proofs of their algebraic steps and Maxima derivations of their
 closed forms. A docstring that rests on a proof or a derivation names its file, and the file is in
 one of the two directories below.
@@ -285,3 +287,34 @@ failures, when the tests were first written (names relative to `chc`):
 | `van_trees.v` | `regret.adaptive_exploration_certificate`, `regret.van_trees_certificate` | `test_formal_regret_a.py, test_formal_regret_c.py` |
 | `var_noise_tube.mac` | `uncertainty._noise_tube` | `test_formal_control.py` |
 | `zone_market.mac` | `zones.ZoneMarketSystem.zone_decision` | `test_formal_estimation.py` |
+
+## The exploration paper's results in the library
+
+[arXiv:2612.11287](https://arxiv.org/abs/2612.11287) proves the exploration results that
+`chc.regret` computes. The table maps each of its results, numbered as in its third version, to the
+function that computes it, or to none. Its running example (`b0 = 1`, `rr = 0.5`, `xt = 1`,
+`sigma = 0.7`, `eta = 0.6`, `I0 = 1`) is the default plant of these functions, and
+`tests/test_exploration_paper_example.py` reproduces its numbers to the printed digits.
+
+| Result | Statement | Function |
+|---|---|---|
+| Lemmas 1–2 | Information of an adaptive history; van Trees | none (premises; `proofs/van_trees.v`) |
+| Theorem 1 | Local-minimax floor `c_causal sqrt(T)` | `regret.minimax_exploration_certificate` (`c_causal`, `floor`) |
+| Proposition 2 | Radius below which never probing is minimax | none |
+| Proposition 3 | Fixed-magnitude explore-then-commit attains the floor | `regret.minimax_exploration_certificate` (`burst_regret`) |
+| Corollary 4 | Attainment for a nonlinear oracle action, projected estimate | none |
+| Proposition 5 | A `1/sqrt(t)` taper costs `sqrt(2)` | `regret.minimax_exploration_certificate` (`taper_regret`, `taper_over_floor`); `regret.capped_exploration_policy` (`taper_cost`) prices the taper clipped at the cap |
+| Proposition 6 | Gaussian dither over `n` rounds | none |
+| Proposition 7, Theorem 8 | Front-loading at the cap is Bayes optimal; greedy fill | `regret.capped_exploration_policy` |
+| Theorem 9 | A constant cap adds `(K/(2 c cap)) ln T + O(1)` | `regret.capped_exploration_policy` (`excess`, `predicted_excess`) |
+| Proposition 10 | Capped explore-then-commit on a shrinking neighbourhood | none |
+| Theorem 11 | Varying caps, a budget, an idle prefix | `regret.capped_exploration_policy` (`cap` as a schedule, `budget`) |
+| Corollary 12 | Exploration threshold under arbitrary caps | none |
+| Theorem 13 | Exact against smooth stopping mass | `regret.capped_exploration_policy` (`exploration_mass`, `predicted_mass`) |
+| Proposition 14, Theorem 15 | Per-round floor; its trace in several dimensions | none; `experiment.dither_covariance` and `experiment.probe_design` minimise a decision-weighted trace of the inverse information, the quantity Theorem 15 bounds, but report no alignment factor |
+
+A result without a function is computed by no caller of the library yet. Each needs a caller
+before it gets one: Proposition 2 and Corollary 12 a controller that decides whether to probe at
+all from its prior's width; Proposition 6 one that must dither; Theorem 15's alignment factor a
+multivariate plan that prices confounding along one direction.
+
