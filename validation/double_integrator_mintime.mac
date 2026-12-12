@@ -1,0 +1,49 @@
+/* The double integrator's minimum time to the origin, and why a grid cannot resolve it there.
+
+   Setting (chc.research.mintime.double_integrator_min_time). x1' = x2, x2' = u, |u| <= 1,
+   target the origin. Off the switching curve x1 = -x2|x2|/2,
+
+       T = x2 + 2 sqrt(x1 + x2^2/2)    where u = -1 comes first (x1 > -x2|x2|/2),
+       T = -x2 + 2 sqrt(-x1 + x2^2/2)  where u = +1 comes first (x1 < -x2|x2|/2).
+
+     STEP 1  each branch solves the HJB equation 1 + x2 T_x1 - |T_x2| = 0 on its side, with
+             u* = -sign(T_x2) the branch's own control; T is continuous across the switching
+             curve; a direct two-arc integration from (1, 1/2) gives T = 2.62132034355964257320
+             to 40 digits.
+     STEP 2  T(x1, 0) = 2 sqrt(x1): T is Hoelder-1/2 at the target, not Lipschitz. A grid scheme
+             reads T at a node next to the origin with an error of order sqrt(dx), which no time
+             step removes. On 2026-12-11 a semi-Lagrangian value iteration (plan 39, CM1) read
+             T(1, 1/2) 0.54 / 0.46 / 0.38 too high at 101 / 201 / 401 nodes an axis, and with a
+             ball of radius 1/20 as the target its sup error fell at order 0.41-0.43 only.
+*/
+display2d : false$
+fpprec : 40$
+
+/* ===== STEP 1: the closed form ===== */
+print("=== STEP 1: T of the double integrator to the origin ===")$
+Tm : x2 + 2*sqrt(x1 + x2^2/2)$
+Tp : -x2 + 2*sqrt(-x1 + x2^2/2)$
+rm : ratsimp(1 + x2*diff(Tm, x1) - diff(Tm, x2))$
+rp : ratsimp(1 + x2*diff(Tp, x1) + diff(Tp, x2))$
+sm : bfloat(subst([x1 = 1, x2 = 1/2], diff(Tm, x2)))$
+sp : bfloat(subst([x1 = -1, x2 = -1/2], diff(Tp, x2)))$
+c1 : ratsimp(subst(x1 = -x2^2/2, Tm) - x2)$
+c2 : ratsimp(subst(x1 = x2^2/2, Tp) + x2)$
+/* u = -1 for t1, then u = +1 for t2, from (1, 1/2) to the origin */
+sol1 : solve([1/2 - t1 + t2 = 0, 1 + t1/2 - t1^2/2 + (1/2 - t1)*t2 + t2^2/2 = 0], [t1, t2])$
+direct : lmax(map(lambda([s], bfloat(subst(s, t1 + t2))), sol1))$
+claim : bfloat(subst([x1 = 1, x2 = 1/2], Tm))$
+print("STEP 1 HJB residuals", rm, rp, "T_x2 signs", sm, sp, "continuity", c1, c2)$
+print("STEP 1 T(1, 1/2) direct", direct, "closed form", claim)$
+print("STEP 1", if rm = 0 and rp = 0 and sm > 0 and sp < 0 and c1 = 0 and c2 = 0
+      and abs(direct - claim) < 1b-35 and abs(claim - 2.62132034355964257320b0) < 1b-19
+      then "(PASS)" else "(FAIL)")$
+
+/* ===== STEP 2: Hoelder-1/2 at the target ===== */
+print("=== STEP 2: T(x1, 0) = 2 sqrt(x1) near the target ===")$
+rest : radcan(subst(x2 = 0, Tm))$
+ratio : limit(rest / x1, x1, 0, plus)$
+print("STEP 2 T(x1, 0) =", rest, "T / x1 as x1 -> 0+:", ratio)$
+print("STEP 2", if rest = 2*sqrt(x1) and ratio = inf then "(PASS: not Lipschitz)" else "(FAIL)")$
+
+print("the double integrator's minimum time: STEP 1-2")$
