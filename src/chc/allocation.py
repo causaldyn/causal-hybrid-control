@@ -1615,7 +1615,11 @@ def decision_weight(  # noqa: C901, PLR0915
     sum(1/h)`` of the total, so the budget stays spent. The first-order loss is nil, since the
     slopes are equal and the moves sum to nothing, and the second is ``du' diag(h) du / 2``, which
     is ``d' W d / 2``. ``validation/allocation_decision_weight.mac`` holds it to the Hessian of the
-    realised loss for two exponential and two Michaelis-Menten channels.
+    realised loss for two exponential and two Michaelis-Menten channels. The move ``du`` is the
+    projection of the unconstrained moves ``e_c / h_c`` on the budget's tangent space,
+    ``sum(du) = 0``, in the metric ``diag(h)``; ``validation/decision_weight_projection.mac``
+    derives that for three channels and holds the exact best split's Jacobian and the loss's
+    Hessian to it for three Michaelis-Menten channels.
 
     It is local. A channel at an end of its box carries no weight while the errors leave it there;
     past its :attr:`AllocationWeight.margin` the plan made on the errors moves it off, a loss the

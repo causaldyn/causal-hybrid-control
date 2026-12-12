@@ -70,6 +70,28 @@ def test_the_weight_is_maxima_s_hessian_of_the_loss(family) -> None:
     assert weight.pinned == ()
 
 
+def test_three_channels_weigh_as_maxima_s_projection() -> None:
+    """decision_weight_projection.mac STEP 3: the coefficients' block of W for three channels, where
+    the budget's price couples every pair and the plan move is the H-projection of the slope errors.
+    """
+    channels = (
+        Channel(ONE, MichaelisMenten(50.0), 800.0),
+        Channel(ONE, MichaelisMenten(80.0), 720.0),
+        Channel(ONE, MichaelisMenten(40.0), 490.0),
+    )
+    weight = decision_weight(channels, 150.0, 1, lower=np.zeros(3), upper=np.full(3, 150.0))
+    np.testing.assert_allclose(
+        weight.allocation.spend, [60.3448275862069, 52.41379310344828, 37.24137931034483], rtol=1e-9
+    )
+    index = [weight.parameters.index(f"{c}.coefficient") for c in range(3)]
+    maxima = [
+        [1.85546875e-4, -1.302083333333333e-4, -1.116071428571429e-4],
+        [-1.302083333333333e-4, 2.45949074074074e-4, -1.488095238095238e-4],
+        [-1.116071428571429e-4, -1.488095238095238e-4, 4.008746355685131e-4],
+    ]
+    np.testing.assert_allclose(weight.matrix[np.ix_(index, index)], maxima, rtol=1e-8)
+
+
 @pytest.mark.parametrize("family", [MichaelisMenten, lambda scale: Hill(scale, 1.0)])
 def test_a_kernel_with_no_carryover_weighs_as_one_with_no_tail(family) -> None:
     # at retention 0 the periods after the plan see no spend, and the curvature reads the curve

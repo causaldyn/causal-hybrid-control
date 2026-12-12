@@ -9,6 +9,11 @@ experimental may change in any minor release (`docs/api/index.md`).
 
 ### Added
 
+- `validation/decision_weight_projection.mac`: the plan move behind `chc.allocation.decision_weight`
+  is the projection of the unconstrained moves on the budget's tangent space in the curvature
+  metric, derived for three channels; for three Michaelis-Menten channels the exact best split's
+  Jacobian equals it and the loss's Hessian equals the weight. A test holds the weight's
+  coefficient block to Maxima's numbers.
 - `validation/double_integrator_mintime.mac` derives the double integrator's minimum time that
   `chc.research.mintime.double_integrator_min_time` returns: the HJB residual on both sides of the
   switching curve, continuity across it, and `T(1, 1/2) = 2.62132034355964257320` by direct
