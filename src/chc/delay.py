@@ -59,6 +59,8 @@ from scipy.optimize import brentq
 from scipy.special import lambertw
 
 from chc.cost import QuadraticCost
+from chc.dynamics import Dynamics
+from chc.integrate import rollout
 
 __all__ = [
     "STABILISING_RATIO_FLOOR",
@@ -67,6 +69,7 @@ __all__ = [
     "DelayMarginCertificate",
     "DelayedDynamics",
     "DelayedField",
+    "PredictorShift",
     "RobustDelayDesign",
     "augment_state",
     "delay_ball",
@@ -79,6 +82,7 @@ __all__ = [
     "lift_cost",
     "max_stages",
     "optimal_delay_gain",
+    "predictor_shift",
     "robust_delay_design",
     "stages_for_spread",
     "state_of",
@@ -234,6 +238,71 @@ def exact_delayed_rollout(
 
     _, xs = jax.lax.scan(body, (jnp.asarray(t0), history), us)
     return jnp.concatenate([x0[None, :], xs], axis=0)
+
+
+@dataclass(frozen=True)
+class PredictorShift:
+    """A plan made through an input dead time of ``lag`` steps.
+
+    ``actions`` is what acts on the plant from now on: the ``lag`` actions already issued, then the
+    plan. Certify it from the present state, with the issued steps' model error in the tube's first
+    ``lag`` entries (:func:`chc.uncertainty.time_varying_rollout_bound`), not from ``predicted``.
+    """
+
+    action: Array  # (m,) the action to issue now; it lands after lag steps
+    plan: Array  # (H, m) the plan from the predicted state; plan[0] is action
+    predicted: Array  # (n,) the model's state when the action lands
+    path: Array  # (lag + 1, n) the model's states from now to then
+    actions: Array  # (lag + H, m) issued, then plan
+    lag: int
+
+
+def predictor_shift(
+    dyn: Dynamics,
+    x_now: Array,
+    issued: Array,
+    dt: float,
+    planner: Callable[[Array, float], Array],
+    *,
+    t0: float = 0.0,
+) -> PredictorShift:
+    """Plan through a known input dead time: predict, then plan on the delay-free plant.
+
+    An action issued now acts ``lag`` steps later, where ``lag`` is the number of rows of
+    ``issued``, the actions already sent and not yet applied, oldest first. The model rolls
+    ``x_now`` through them (:func:`chc.integrate.rollout`) to the state the new action will meet,
+    and ``planner(predicted, t)`` plans from there as if there were no delay; it returns ``(H, m)``
+    actions, and the first is issued now.
+
+    For an integer lag and an exact model the shift is exact (Smith's predictor), so every
+    delay-free planner and certificate applies unchanged. On the discrete LQ problem it is the
+    optimum of the plant augmented by its action history: with one step of lag, ``x+ = 0.9 x +
+    0.5 u``, ``q = 1``, ``r = 0.1``, the delay-free gain ``1.36237033`` shifted gives
+    ``(1.22613330, 0.68118517)`` on ``(x, u_prev)``, the augmented Riccati gain to 40 digits
+    (``validation/delay_predictor_shift.mac``).
+
+    Failure modes: a wrong ``lag`` plans for a state the action does not meet, and no check here
+    sees it (a lag of 0 plans on ``x_now``); model error accumulates over the ``lag`` predicted
+    steps before the plan starts, which is why ``actions`` is certified from ``x_now``.
+    """
+    x_now = jnp.asarray(x_now)
+    issued = jnp.asarray(issued, dtype=x_now.dtype)
+    if issued.ndim != 2:
+        raise ValueError(f"issued must be (lag, m), the actions not yet applied: {issued.shape}")
+    lag = issued.shape[0]
+    path = rollout(dyn, x_now, issued, dt, t0)
+    predicted = path[-1]
+    plan = jnp.asarray(planner(predicted, t0 + lag * dt))
+    if plan.ndim != 2 or plan.shape[0] < 1 or (lag and plan.shape[1] != issued.shape[1]):
+        raise ValueError(f"planner must return (H, m) actions with H >= 1; got {plan.shape}")
+    return PredictorShift(
+        action=plan[0],
+        plan=plan,
+        predicted=predicted,
+        path=path,
+        actions=jnp.concatenate([issued.reshape(lag, plan.shape[1]), plan]),
+        lag=lag,
+    )
 
 
 @dataclass(frozen=True)
