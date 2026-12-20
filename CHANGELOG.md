@@ -18,6 +18,11 @@ experimental may change in any minor release (`docs/api/index.md`).
   lag on `x+ = 0.9 x + 0.5 u`, the shifted delay-free gain `1.36237033` gives `(1.22613330,
   0.68118517)`, the augmented Riccati gain, to 40 digits; the tests hold the library to it at
   1e-10. Before, `DelayedDynamics` delayed the state only and left a delayed control to the caller.
+- `validation/decision_weight_projection.mac`: the plan move behind `chc.allocation.decision_weight`
+  is the projection of the unconstrained moves on the budget's tangent space in the curvature
+  metric, derived for three channels; for three Michaelis-Menten channels the exact best split's
+  Jacobian equals it and the loss's Hessian equals the weight. A test holds the weight's
+  coefficient block to Maxima's numbers.
 - `validation/double_integrator_mintime.mac` derives the double integrator's minimum time that
   `chc.research.mintime.double_integrator_min_time` returns: the HJB residual on both sides of the
   switching curve, continuity across it, and `T(1, 1/2) = 2.62132034355964257320` by direct
@@ -188,7 +193,7 @@ experimental may change in any minor release (`docs/api/index.md`).
   `ivmodels` 0.10.0 on the same logs is the oracle, run apart from the library
   (`validation/dither_check_size.py`).
 
-## [1.7.1] — 2026-12-10
+## [1.7.1] — 2026-12-11
 
 A patch release of one fix, so that mixdyn can raise its floor past it.
 
