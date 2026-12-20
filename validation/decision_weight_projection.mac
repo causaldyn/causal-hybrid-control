@@ -1,0 +1,79 @@
+/* The plan move behind chc.allocation.decision_weight is a projection
+   (tests/test_allocation_decision_weight.py).
+   An error moves channel c's slope by e_c. Unconstrained, its rate would move by e_c / h_c,
+   h_c = -V_c'' the worth's curvature. The budget's price moves every rate back by the share
+   w_c / sum(w), w = 1/h, of the total, so the move is
+       v = H^-1 e - H^-1 1 (1' H^-1 e) / (1' H^-1 1),   H = diag(h).
+   That is the projection of H^-1 e on the budget's tangent space {v : 1' v = 0} in the metric H,
+   so the regret gradient is the slope error projected on the active constraints' tangent space,
+   the first-order form of arXiv:2605.01361. The loss is v' H v / 2.
+
+   STEP 1  three channels, h and e symbolic: the move equals the H-projection found from its own
+           Lagrangian; it lies in the tangent space, the residual is H-orthogonal to it, and
+           v' H v = sum(e^2/h) - (sum(e/h))^2 / sum(1/h)
+   STEP 2  three Michaelis-Menten channels, c u / (K + u), planned on coefficients p: the exact best
+           split's Jacobian in p at p = c is the projection of the slope errors, at a point
+   STEP 3  the regret's Hessian in p at that point is J' H J, the numbers the tests read
+
+   Run: timeout 300 maxima --very-quiet -b validation/decision_weight_projection.mac */
+
+linel : 110$
+display2d : false$
+fpprintprec : 16$
+ratprint : false$
+
+/* STEP 1 */
+n : 3$
+hs : makelist(h[i], i, 1, n)$
+es : makelist(e[i], i, 1, n)$
+free : makelist(e[i]/h[i], i, 1, n)$
+total : sum(1/h[i], i, 1, n)$
+code : makelist(free[i] - (1/h[i]) * sum(free[j], j, 1, n) / total, i, 1, n)$
+/* stationarity of (v - H^-1 e)' H (v - H^-1 e) / 2 + mu 1' v, and 1' v = 0 */
+eqs : append(makelist(h[i]*(v[i] - free[i]) + mu = 0, i, 1, n), [sum(v[i], i, 1, n) = 0])$
+sol : solve(eqs, append(makelist(v[i], i, 1, n), [mu]))$
+proj : makelist(subst(sol[1], v[i]), i, 1, n)$
+gap1 : ratsimp(proj - code)$
+tangent : ratsimp(apply("+", code))$
+/* the residual H^-1 e - v against any w with 1' w = 0: w = (1, -1, 0) and (0, 1, -1) */
+orth : ratsimp([sum(h[i]*(free[i] - code[i])*[1, -1, 0][i], i, 1, n),
+                sum(h[i]*(free[i] - code[i])*[0, 1, -1][i], i, 1, n)])$
+loss : ratsimp(sum(h[i]*code[i]^2, i, 1, n)
+               - (sum(e[i]^2/h[i], i, 1, n) - sum(e[i]/h[i], i, 1, n)^2 / total))$
+print("STEP 1  projection less the move", gap1, " 1' v", tangent, " H-orthogonal", orth,
+      " loss less closed form", loss)$
+print("STEP 1", if every(lambda([x], x = 0), append(gap1, [tangent], orth, [loss]))
+                then "(PASS)" else "(FAIL)")$
+
+/* STEP 2 */
+g(u, K) := u/(K + u)$
+point : [c1 = 800, K1 = 50, c2 = 720, K2 = 80, c3 = 490, K3 = 40, B = 150]$
+cs : [c1, c2, c3]$  Ks : [K1, K2, K3]$  ps : [p1, p2, p3]$
+root : sum(sqrt(ps[j]*Ks[j]), j, 1, n)$
+best : makelist(sqrt(ps[i]*Ks[i]) * (B + sum(Ks[j], j, 1, n)) / root - Ks[i], i, 1, n)$
+truth : makelist(ps[i] = cs[i], i, 1, n)$
+at : subst(point, subst(truth, best))$
+spent : ratsimp(apply("+", at) - subst(point, B))$
+inside : every(lambda([x], x > 0), at)$
+J : subst(point, subst(truth, genmatrix(lambda([i, j], diff(best[i], ps[j])), n, n)))$
+curv : makelist(subst(point, -cs[i] * subst(u = at[i], diff(g(u, Ks[i]), u, 2))), i, 1, n)$
+slopeerr : makelist(subst(point, subst(u = at[j], diff(g(u, Ks[j]), u))), j, 1, n)$
+move(j) := subst(append(makelist(h[i] = curv[i], i, 1, n),
+                        makelist(e[i] = if i = j then slopeerr[j] else 0, i, 1, n)), code)$
+P : transpose(apply(matrix, makelist(move(j), j, 1, n)))$
+gap2 : ratsimp(J - P)$
+print("STEP 2  split", float(at), " budget left", spent, " Jacobian less projection", gap2)$
+print("STEP 2", if inside and spent = 0 and every(lambda([x], x = 0), flatten(args(gap2)))
+                then "(PASS)" else "(FAIL)")$
+
+/* STEP 3 */
+worth(s) := sum(cs[i]*g(s[i], Ks[i]), i, 1, n)$
+R : subst(point, worth(subst(truth, best))) - subst(point, worth(best))$
+Hess : subst(truth, hessian(R, ps))$
+Hess : subst(point, Hess)$
+W : transpose(J) . diag_matrix(curv[1], curv[2], curv[3]) . J$
+gap3 : ratsimp(Hess - W)$
+print("STEP 3  Hessian less J' H J", gap3)$
+print("STEP 3  W, rows p1 p2 p3:")$
+print(float(W))$
+print("STEP 3", if every(lambda([x], x = 0), flatten(args(gap3))) then "(PASS)" else "(FAIL)")$
