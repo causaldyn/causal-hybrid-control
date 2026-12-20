@@ -63,7 +63,10 @@ def bang_bang_control(x: float, v: float, u_max: float = 1.0) -> float:
 def double_integrator_min_time(x0: float, v0: float, u_max: float = 1.0) -> float:
     """Closed-form minimum time to drive ``x''=u``, ``|u|<=u_max``, from ``(x0, v0)`` to the origin.
 
-    From rest (``v0 = 0``) this is the familiar ``2 sqrt(|x0| / u_max)``.
+    From rest (``v0 = 0``) this is the familiar ``2 sqrt(|x0| / u_max)``. The HJB residual, the
+    continuity across the switching curve and ``T(1, 1/2) = 2.62132034355964257320`` by direct
+    integration are in ``validation/double_integrator_mintime.mac``, with why a grid cannot
+    resolve ``T`` at the origin: it is only Hoelder-1/2 there.
     """
     sigma = switching_function(x0, v0, u_max)
     if sigma > 0.0:

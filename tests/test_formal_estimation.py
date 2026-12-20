@@ -96,6 +96,14 @@ FORMAL_LINKS = {
             "test_delay_design_loss_is_finite_just_above_the_stabilising_floor",
         ),
     },
+    "chc.delay.predictor_shift": {
+        "cites": ("delay_predictor_shift.mac",),
+        "tests": (
+            "test_predictor_shift.py::test_the_delay_free_gain_is_maximas",
+            "test_predictor_shift.py::test_the_shifted_gain_is_the_augmented_optimum",
+            "test_predictor_shift.py::test_the_prediction_is_the_state_the_delayed_plant_reaches",
+        ),
+    },
     "chc.delay.delay_margin": {
         "cites": ("delay_margin.mac",),
         "tests": (

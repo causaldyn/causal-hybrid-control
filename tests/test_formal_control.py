@@ -2,11 +2,12 @@
 
 Each test reads one statement of a Rocq lemma or a Maxima derivation that a docstring in
 ``chc.uncertainty``, ``chc.plan``, ``chc.barrier``, ``chc.research.sensitivity``,
-``chc.research.stepwise_confounding``, ``chc.research.koopman`` or ``chc.allocation`` cites, and
-checks it on the library's output by another route: rollouts simulated in NumPy against the error
-tubes, a linear program against the MSM closed form, brute-force grids against the barrier margins,
-re-solved plans against the decision weights and the planned cost's bias, a Monte Carlo of the plant
-against the noise tube, a log whose empirical law is a plant's against Maxima's exact bounds.
+``chc.research.stepwise_confounding``, ``chc.research.koopman``, ``chc.research.mintime`` or
+``chc.allocation`` cites, and checks it on the library's output by another route: rollouts simulated
+in NumPy against the error tubes, a linear program against the MSM closed form, brute-force grids
+against the barrier margins, re-solved plans against the decision weights and the planned cost's
+bias, a Monte Carlo of the plant against the noise tube, a log whose empirical law is a plant's
+against Maxima's exact bounds.
 """
 
 from __future__ import annotations
@@ -60,10 +61,11 @@ from chc.uncertainty import (
 
 FORMAL_LINKS = {
     "chc.allocation.decision_weight": {
-        "cites": ("allocation_decision_weight.mac",),
+        "cites": ("allocation_decision_weight.mac", "decision_weight_projection.mac"),
         "tests": (
             "test_allocation_weight_is_the_hessian_of_the_realised_loss",
             "test_allocation_weight_ignores_an_error_that_leaves_the_plan",
+            "test_allocation_decision_weight.py::test_three_channels_weigh_as_maxima_s_projection",
         ),
     },
     "chc.barrier": {
@@ -172,6 +174,14 @@ FORMAL_LINKS = {
         "tests": (
             "test_koopman.py::test_a_richer_lift_of_a_linear_plant_reads_its_discrete_closure",
             "test_koopman.py::test_an_exactly_linear_plant_is_granted_its_lqr_gain_at_every_degree",
+        ),
+    },
+    "chc.research.mintime.double_integrator_min_time": {
+        "cites": ("double_integrator_mintime.mac",),
+        "tests": (
+            "test_mintime.py::test_the_validation_value_is_pinned",
+            "test_mintime.py::test_closed_form_min_time_matches_a_feedback_simulation",
+            "test_mintime.py::test_rest_to_rest_time_is_two_root_distance",
         ),
     },
     "chc.research.sensitivity": {
