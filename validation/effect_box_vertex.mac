@@ -1,0 +1,54 @@
+/* The best return is convex in the channels' coefficients, so a box's worst regret is at a vertex.
+
+   Setting (chc.research.effect_box.box_readings). Channels c_i g_i(s_i) with fixed curves, a
+   budget B split s >= 0, sum s = B. A split's regret under c is V(c) - sum c_i g_i(s_i), V the
+   best return: a maximum over splits of functions linear in c, so convex in c, less a linear one.
+
+     STEP 1  Michaelis-Menten channels, g_i(s) = s/(K_i + s): the first-order condition
+             c_i K_i/(K_i + s_i)^2 = lam gives s_i = sqrt(c_i K_i/lam) - K_i.
+     STEP 2  two channels at an interior split: the budget fixes lam, and the best return is
+             V(c) = c_1 + c_2 - (sqrt(c_1 K_1) + sqrt(c_2 K_2))^2/(B + K_1 + K_2).
+     STEP 3  V's Hessian in c is positive semidefinite: its determinant is 0 (the square of a sum
+             of square roots is 1-homogeneous) and its trace is positive; at a sample point V's
+             midpoint inequality holds and V equals a dense search of the split.
+*/
+display2d : false$
+fpprec : 40$
+
+/* ===== STEP 1 ===== */
+print("=== STEP 1: the first-order condition ===")$
+g(s, K) := s/(K + s)$
+foc : ratsimp(subst(s = sqrt(c*K/lam) - K, c*diff(g(s, K), s)) - lam)$
+foc : radcan(foc)$
+print("STEP 1 c g'(s) - lam at s = sqrt(c K/lam) - K:", foc)$
+print("STEP 1", if foc = 0 then "(PASS)" else "(FAIL)")$
+
+/* ===== STEP 2 ===== */
+print("=== STEP 2: the best return of two channels ===")$
+assume(c1 > 0, c2 > 0, K1 > 0, K2 > 0, B > 0, lam > 0)$
+s1 : sqrt(c1*K1/lam) - K1$  s2 : sqrt(c2*K2/lam) - K2$
+lamB : ((sqrt(c1*K1) + sqrt(c2*K2))/(B + K1 + K2))^2$
+budget : radcan(subst(lam = lamB, s1 + s2) - B)$
+best : radcan(subst(lam = lamB, c1*g(s1, K1) + c2*g(s2, K2)))$
+V : c1 + c2 - (sqrt(c1*K1) + sqrt(c2*K2))^2/(B + K1 + K2)$
+vres : radcan(best - V)$
+print("STEP 2 budget residual", budget, "best less V", vres)$
+print("STEP 2", if budget = 0 and vres = 0 then "(PASS)" else "(FAIL)")$
+
+/* ===== STEP 3 ===== */
+print("=== STEP 3: V is convex in c ===")$
+H : matrix([diff(V, c1, 2), diff(diff(V, c1), c2)], [diff(diff(V, c2), c1), diff(V, c2, 2)])$
+detH : radcan(determinant(H))$
+trH : radcan(H[1, 1] + H[2, 2])$
+trn : bfloat(subst([c1 = 2, c2 = 3, K1 = 5, K2 = 7, B = 10], trH))$
+pt : [K1 = 5, K2 = 7, B = 10]$
+Vat(a, b) := bfloat(subst(append([c1 = a, c2 = b], pt), V))$
+mid : Vat(3/2, 5/2) - (Vat(1, 4) + Vat(2, 1))/2$
+/* the closed form against a dense search of the split at c = (2, 3) */
+dense : lmax(makelist(bfloat(2*g(10*j/4000, 5) + 3*g(10 - 10*j/4000, 7)), j, 0, 4000))$
+print("STEP 3 det H", detH, "tr H at (2, 3)", trn, "midpoint V - mean of ends", mid,
+      "V(2, 3)", Vat(2, 3), "dense search", dense)$
+print("STEP 3", if detH = 0 and trn > 0 and mid <= 0 and abs(Vat(2, 3) - dense) < 1b-6
+      then "(PASS)" else "(FAIL)")$
+
+print("the box's worst regret is at a vertex: STEP 1-3")$
