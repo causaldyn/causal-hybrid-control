@@ -7,7 +7,7 @@ study's plant — rather than a stage of a decision taken from logs. They are ou
 0.20.0 freezes: any of them may change or be withdrawn in any release, and `import chc` imports
 none of them. Import each from its own path, `chc.research.<module>`.
 
-Each but `stepwise_confounding`, which was written here, moved here in 0.19.0. The path it had before served it with a `DeprecationWarning` through
+Each but `effect_box` and `stepwise_confounding`, which were written here, moved here in 0.19.0. The path it had before served it with a `DeprecationWarning` through
 0.19.x and was deleted in 0.20.0: `import chc.mmm` is now a `ModuleNotFoundError`, and
 `chc.regret.van_trees_certificate` an `AttributeError`. Import each name from its path here.
 
@@ -16,6 +16,7 @@ Each but `stepwise_confounding`, which was written here, moved here in 0.19.0. T
 | [`benchmark`](benchmark.md) | confounded, constrained control tasks with oracle regret | `chc.benchmark` |
 | [`causal_bench`](causal_bench.md) | a leaderboard of modern estimators against the naive ones they are meant to beat | `chc.causal_bench` |
 | [`deep_galerkin`](deep_galerkin.md) | the Deep Galerkin method, met with classical Galerkin on one PDE, and its mean-field games | `chc.deep_galerkin` |
+| [`effect_box`](effect_box.md) | readings at the corners of a box of channel coefficients, for a robust split | none: new here |
 | [`epidemic`](epidemic.md) | SIR epidemic control down to a hospital capacity | `chc.epidemic` |
 | [`flagship`](flagship.md) | causal against predictive control under confounding | `chc.flagship` |
 | [`galerkin`](galerkin.md) | 1-D Galerkin finite elements with a tridiagonal solve | `chc.galerkin` |
