@@ -9,6 +9,15 @@ experimental may change in any minor release (`docs/api/index.md`).
 
 ### Added
 
+- **`chc.delay.predictor_shift`** (experimental): plan through a known input dead time. Given the
+  state now and the `lag` actions already issued, it rolls the model through them to the state the
+  next action will meet, plans there with any delay-free planner, and returns the action to issue,
+  the plan, the prediction and `actions`, the issued actions then the plan, which a certificate
+  reads from the present state. `validation/delay_predictor_shift.mac` shows the shift is the
+  optimum of the plant augmented by its action history on the discrete LQ problem: with one step of
+  lag on `x+ = 0.9 x + 0.5 u`, the shifted delay-free gain `1.36237033` gives `(1.22613330,
+  0.68118517)`, the augmented Riccati gain, to 40 digits; the tests hold the library to it at
+  1e-10. Before, `DelayedDynamics` delayed the state only and left a delayed control to the caller.
 - `validation/decision_weight_projection.mac`: the plan move behind `chc.allocation.decision_weight`
   is the projection of the unconstrained moves on the budget's tangent space in the curvature
   metric, derived for three channels; for three Michaelis-Menten channels the exact best split's
